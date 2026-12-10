@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\DigitalWallet.Application\DigitalWallet.Application.csproj" />
+  </ItemGroup>
+</Project>
