@@ -1,0 +1,765 @@
+{
+  "info": {
+    "_postman_id": "2ad1b3a3-2742-4081-93ac-569dc3d96d2b",
+    "name": "Digital Wallet API",
+    "description": "Start the API, then run the requests from top to bottom (or use Run collection). Tokens and wallet IDs are saved automatically by each request's Tests script.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "health"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API is up -> 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Register Ade",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "register"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"ade{{runId}}@example.com\",\n  \"fullName\": \"Ade Bello\",\n  \"password\": \"{{password}}\",\n  \"currency\": \"EUR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// New emails and keys for every run, so you can run the collection again and again.",
+              "pm.collectionVariables.set(\"runId\", Date.now());",
+              "pm.collectionVariables.set(\"transferKey\", \"transfer-\" + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Ade registered -> 201\", () => pm.response.to.have.status(201));",
+              "// Save Ade's token so the next requests are logged in as Ade.",
+              "pm.collectionVariables.set(\"adeToken\", pm.response.json().accessToken);",
+              "pm.collectionVariables.set(\"adeEmail\", pm.response.json().email);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Register Bola",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "register"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"bola{{runId}}@example.com\",\n  \"fullName\": \"Bola Okafor\",\n  \"password\": \"{{password}}\",\n  \"currency\": \"EUR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Bola registered -> 201\", () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set(\"bolaToken\", pm.response.json().accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Log in as Ade",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adeEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Login works -> 200\", () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set(\"adeToken\", pm.response.json().accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Ade's wallets",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Wallets loaded -> 200\", () => pm.response.to.have.status(200));",
+              "// Save the ID of Ade's first (EUR) wallet.",
+              "pm.collectionVariables.set(\"adeWalletId\", pm.response.json()[0].id);",
+              "pm.test(\"New wallet starts at 0\", () => pm.expect(pm.response.json()[0].balance).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Bola's wallets",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{bolaToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Wallets loaded -> 200\", () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set(\"bolaWalletId\", pm.response.json()[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Ade tops up 200 EUR",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets/{{adeWalletId}}/top-ups",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets",
+            "{{adeWalletId}}",
+            "top-ups"
+          ]
+        },
+        "description": "{{$guid}} gives a brand-new Idempotency-Key every time, so each send is a new top-up.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 200.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Top-up recorded -> 201\", () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Ade sends 25 EUR to Bola",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{transferKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transfers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transfers"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fromWalletId\": \"{{adeWalletId}}\",\n  \"toWalletId\": \"{{bolaWalletId}}\",\n  \"amount\": 25.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Transfer done -> 201\", () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set(\"firstTransferId\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. SAME transfer sent again (retry)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{transferKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transfers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transfers"
+          ]
+        },
+        "description": "Same Idempotency-Key as step 8, like an app retrying after a network drop.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fromWalletId\": \"{{adeWalletId}}\",\n  \"toWalletId\": \"{{bolaWalletId}}\",\n  \"amount\": 25.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Retry accepted -> 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"Same transaction returned - Ade NOT charged twice\", () =>",
+              "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"firstTransferId\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Same key, different amount",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{transferKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transfers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transfers"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fromWalletId\": \"{{adeWalletId}}\",\n  \"toWalletId\": \"{{bolaWalletId}}\",\n  \"amount\": 99.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Key re-use for another payment rejected -> 409\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. Send more than the balance",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transfers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transfers"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fromWalletId\": \"{{adeWalletId}}\",\n  \"toWalletId\": \"{{bolaWalletId}}\",\n  \"amount\": 1000000.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Insufficient funds -> 422\", () => pm.response.to.have.status(422));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. Bola tries to spend ADE's money",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{bolaToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transfers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transfers"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fromWalletId\": \"{{adeWalletId}}\",\n  \"toWalletId\": \"{{bolaWalletId}}\",\n  \"amount\": 10.0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Blocked: not your wallet -> 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. No token",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Blocked: not logged in -> 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14. Ade's balance",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets/{{adeWalletId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets",
+            "{{adeWalletId}}"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Loaded -> 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Ade has 175 (200 - 25, charged once)\", () => pm.expect(pm.response.json().balance).to.eql(175));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15. Bola's balance",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{bolaToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets/{{bolaWalletId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets",
+            "{{bolaWalletId}}"
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Loaded -> 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Bola has 25\", () => pm.expect(pm.response.json().balance).to.eql(25));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16. Ade's history (ledger)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adeToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/wallets/{{adeWalletId}}/entries?page=1&pageSize=20",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "wallets",
+            "{{adeWalletId}}",
+            "entries"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "pageSize",
+              "value": "20"
+            }
+          ]
+        },
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Loaded -> 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"2 entries: Debit 25 then Credit 200\", () => {",
+              "    const items = pm.response.json().items;",
+              "    pm.expect(items.length).to.eql(2);",
+              "    pm.expect(items[0].type).to.eql(\"Debit\");",
+              "    pm.expect(items[1].type).to.eql(\"Credit\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://localhost:7180"
+    },
+    {
+      "key": "password",
+      "value": "CorrectHorse123!"
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "transferKey",
+      "value": ""
+    },
+    {
+      "key": "adeEmail",
+      "value": ""
+    },
+    {
+      "key": "adeToken",
+      "value": ""
+    },
+    {
+      "key": "bolaToken",
+      "value": ""
+    },
+    {
+      "key": "adeWalletId",
+      "value": ""
+    },
+    {
+      "key": "bolaWalletId",
+      "value": ""
+    },
+    {
+      "key": "firstTransferId",
+      "value": ""
+    }
+  ]
+}
