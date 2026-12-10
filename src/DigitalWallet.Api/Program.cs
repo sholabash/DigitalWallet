@@ -68,6 +68,16 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+// CORS: browsers block a web page on one address (the Blazor app, https://localhost:7280)
+// from calling an API on another (https://localhost:7180) unless the API says it's allowed.
+// Only the addresses listed in configuration may call us.
+var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(options =>
+    options.AddPolicy(CorsPolicies.WebApp, policy => policy
+        .WithOrigins(allowedOrigins)
+        .AllowAnyHeader()   // Authorization, Idempotency-Key, Content-Type...
+        .AllowAnyMethod()));
+
 builder.Services.AddProblemDetails();                              // standard JSON error format
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();    // exceptions -> status codes
 builder.Services.AddControllers();
@@ -94,6 +104,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 app.UseHttpsRedirection();
+app.UseCors(CorsPolicies.WebApp); // must run before authentication
 app.UseRateLimiter();
 app.UseAuthentication();        // who are you? (reads the token)
 app.UseAuthorization();         // are you allowed? (checks [Authorize])
