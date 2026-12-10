@@ -1,0 +1,99 @@
+@* One wallet's balance and its ledger (every credit and debit), page by page. *@
+@page "/wallets/{WalletId:guid}"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>History · DigitalWallet</PageTitle>
+
+<a class="back" href="">← Back to wallets</a>
+
+@if (_wallet is null)
+{
+    <p class="muted">@(_error ?? "Loading…")</p>
+}
+else
+{
+    <div class="page-head">
+        <div>
+            <span class="badge">@_wallet.Currency</span>
+            <h1 class="balance-big">@Money.Format(_wallet.Balance, _wallet.Currency)</h1>
+            <p class="muted">@Money.Name(_wallet.Currency) wallet · opened @_wallet.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</p>
+        </div>
+        <div class="row">
+            <a class="btn btn-light" href="@($"wallets/{WalletId}/top-up")">Top up</a>
+            <a class="btn btn-primary" href="@($"send?from={WalletId}")">Send</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Activity</h2>
+
+        @if (_history is null || _history.Items.Count == 0)
+        {
+            <p class="muted">No activity yet. Top up to get started.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead>
+                    <tr><th>Date</th><th>Type</th><th class="num">Amount</th><th class="num">Balance after</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in _history.Items)
+                    {
+                        var isCredit = entry.Type == "Credit";
+                        <tr>
+                            <td>@entry.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm")</td>
+                            <td><span class="pill @(isCredit ? "pill-in" : "pill-out")">@(isCredit ? "Money in" : "Money out")</span></td>
+                            <td class="num @(isCredit ? "amount-in" : "amount-out")">
+                                @(isCredit ? "+" : "−")@Money.Format(entry.Amount, _wallet.Currency)
+                            </td>
+                            <td class="num">@Money.Format(entry.BalanceAfter, _wallet.Currency)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <div class="pager">
+                <button class="btn btn-light" disabled="@(_page <= 1)" @onclick="() => GoToAsync(_page - 1)">Previous</button>
+                <span class="muted small">Page @_page of @TotalPages · @_history.TotalCount entries</span>
+                <button class="btn btn-light" disabled="@(_page >= TotalPages)" @onclick="() => GoToAsync(_page + 1)">Next</button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private const int PageSize = 10;
+
+    [Parameter] public Guid WalletId { get; set; }
+
+    private WalletResponse? _wallet;
+    private PagedResult<LedgerEntryResponse>? _history;
+    private int _page = 1;
+    private string? _error;
+
+    private int TotalPages => _history is null ? 1 : Math.Max(1, (int)Math.Ceiling(_history.TotalCount / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+
+        try
+        {
+            _wallet = await Api.GetWalletAsync(WalletId);
+            await GoToAsync(1);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task GoToAsync(int page)
+    {
+        _history = await Api.GetHistoryAsync(WalletId, page, PageSize);
+        _page = page;
+    }
+}

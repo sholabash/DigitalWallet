@@ -1,3 +1,49 @@
-﻿@inherits LayoutComponentBase
+@* The frame around every page: top bar with the logo and, when logged in, the user's name. *@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState Auth
+@inject NavigationManager Navigation
 
-@Body
+<div class="shell">
+    <header class="topbar">
+        <a class="brand" href="">
+            <span class="brand-mark">DW</span>
+            <span>DigitalWallet</span>
+        </a>
+
+        @if (Auth.IsLoggedIn)
+        {
+            <nav class="topnav">
+                <NavLink class="topnav-link" href="" Match="NavLinkMatch.All">Wallets</NavLink>
+                <NavLink class="topnav-link" href="send">Send money</NavLink>
+            </nav>
+            <div class="user">
+                <span class="avatar">@Initials</span>
+                <span class="user-name">@Auth.FullName</span>
+                <button class="btn btn-ghost" @onclick="LogoutAsync">Log out</button>
+            </div>
+        }
+    </header>
+
+    <main class="content">
+        @Body
+    </main>
+</div>
+
+@code {
+    private string Initials => string.Concat(Auth.FullName
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2)
+        .Select(part => char.ToUpperInvariant(part[0])));
+
+    // Re-draw the header whenever someone logs in or out.
+    protected override void OnInitialized() => Auth.Changed += StateHasChanged;
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Navigation.NavigateTo("login");
+    }
+
+    public void Dispose() => Auth.Changed -= StateHasChanged;
+}

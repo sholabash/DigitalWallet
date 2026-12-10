@@ -1,0 +1,184 @@
+@* Send money in 3 steps: 1) fill in, 2) review who you're paying, 3) confirm. *@
+@page "/send"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Send money · DigitalWallet</PageTitle>
+
+<a class="back" href="">← Back to wallets</a>
+
+<div class="card narrow">
+    <h1>Send money</h1>
+
+    @if (_wallets is null)
+    {
+        <p class="muted">@(_error ?? "Loading…")</p>
+    }
+    else if (_sent is not null)
+    {
+        @* ---------- Step 3: done ---------- *@
+        <div class="done">
+            <div class="done-icon">✓</div>
+            <h2>@Money.Format(_sent.Amount, _sent.Currency) sent to @_recipient?.DisplayName</h2>
+            <p class="muted small">Transaction @_sent.Id</p>
+            <div class="row">
+                <a class="btn btn-light" href="@($"wallets/{_sent.FromWalletId}")">See history</a>
+                <button class="btn btn-primary" @onclick="StartOver">Send again</button>
+            </div>
+        </div>
+    }
+    else if (_recipient is null)
+    {
+        @* ---------- Step 1: details ---------- *@
+        <label class="field">
+            <span>From</span>
+            <select class="input" @bind="_fromWalletId">
+                @foreach (var wallet in _wallets)
+                {
+                    <option value="@wallet.Id">@wallet.Currency wallet · @Money.Format(wallet.Balance, wallet.Currency)</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Recipient's email</span>
+            <input class="input" type="email" @bind="_email" placeholder="friend@example.com" />
+        </label>
+
+        <label class="field">
+            <span>Amount (@FromWallet?.Currency)</span>
+            <input class="input input-amount" type="number" min="0.01" step="0.01" @bind="_amount" />
+        </label>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-error">@_error</div>
+        }
+
+        <button class="btn btn-primary btn-block" disabled="@_busy" @onclick="ReviewAsync">
+            @(_busy ? "Checking…" : "Continue")
+        </button>
+    }
+    else
+    {
+        @* ---------- Step 2: review ---------- *@
+        <div class="review">
+            <div class="review-row"><span class="muted">To</span><strong>@_recipient.DisplayName</strong></div>
+            <div class="review-row"><span class="muted">Email</span><span>@_email</span></div>
+            <div class="review-row"><span class="muted">From</span><span>Your @FromWallet?.Currency wallet</span></div>
+            <div class="review-row total"><span>Amount</span><strong>@Money.Format(_amount, _recipient.Currency)</strong></div>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-error">@_error</div>
+        }
+
+        <div class="row">
+            <button class="btn btn-light" disabled="@_busy" @onclick="() => _recipient = null">Edit</button>
+            <button class="btn btn-primary grow" disabled="@_busy" @onclick="ConfirmAsync">
+                @(_busy ? "Sending…" : $"Send {Money.Format(_amount, _recipient.Currency)}")
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    // ?from=<walletId> pre-selects a wallet when you click "Send" on a wallet card.
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    private List<WalletResponse>? _wallets;
+    private string _fromWalletId = "";
+    private string _email = "";
+    private decimal _amount = 10m;
+    private RecipientResponse? _recipient;
+    private TransactionResponse? _sent;
+    private bool _busy;
+    private string? _error;
+    private string _idempotencyKey = Guid.NewGuid().ToString();
+
+    private WalletResponse? FromWallet => _wallets?.FirstOrDefault(w => w.Id.ToString() == _fromWalletId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+
+        try
+        {
+            _wallets = await Api.GetWalletsAsync();
+            _fromWalletId = _wallets.Any(w => w.Id.ToString() == From)
+                ? From!
+                : _wallets.FirstOrDefault()?.Id.ToString() ?? "";
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    /// <summary>Step 1 -> 2: check the amount, then look up who owns that email.</summary>
+    private async Task ReviewAsync()
+    {
+        _error = null;
+        if (FromWallet is null) { _error = "Choose a wallet to send from."; return; }
+        if (string.IsNullOrWhiteSpace(_email)) { _error = "Enter the recipient's email."; return; }
+        if (_amount <= 0) { _error = "Enter an amount greater than zero."; return; }
+        if (_amount > FromWallet.Balance) { _error = $"You only have {Money.Format(FromWallet.Balance, FromWallet.Currency)} in this wallet."; return; }
+
+        _busy = true;
+        try
+        {
+            _recipient = await Api.FindRecipientAsync(_email.Trim(), FromWallet.Currency);
+
+            if (_recipient.WalletId == FromWallet.Id)
+            {
+                _recipient = null;
+                _error = "That's your own wallet - choose someone else.";
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == 404)
+        {
+            _error = $"No {FromWallet.Currency} wallet found for {_email}.";
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Step 2 -> 3: actually move the money.</summary>
+    private async Task ConfirmAsync()
+    {
+        if (_recipient is null || FromWallet is null) return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            // If this click is retried, the same key makes the API return the first result.
+            _sent = await Api.TransferAsync(FromWallet.Id, _recipient.WalletId, _amount, _idempotencyKey);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message; // e.g. "insufficient funds" if the balance changed meanwhile
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartOver()
+    {
+        _sent = null;
+        _recipient = null;
+        _email = "";
+        _idempotencyKey = Guid.NewGuid().ToString(); // a new payment needs a new key
+        _wallets = await Api.GetWalletsAsync();      // refresh balances
+    }
+}

@@ -184,6 +184,30 @@ public sealed class WalletApiTests(ApiFactory factory) : IClassFixture<ApiFactor
         Assert.Equal(100m, senderBalance + receiverBalance); // money is conserved
     }
 
+    [Fact]
+    public async Task FindRecipient_ByEmail_ReturnsTheirWalletAndAShortName()
+    {
+        var (sender, _) = await RegisterAsync();
+        var (receiver, receiverUser) = await RegisterAsync();
+        var receiverWallet = await GetMainWalletAsync(receiver);
+
+        var recipient = await ReadAsync<RecipientResponse>(await sender.GetAsync(
+            $"/api/wallets/recipient?email={Uri.EscapeDataString(receiverUser.Email)}&currency=EUR"));
+
+        Assert.Equal(receiverWallet.Id, recipient.WalletId);
+        Assert.Equal("Test U.", recipient.DisplayName); // "Test User" shortened - full name never exposed
+    }
+
+    [Fact]
+    public async Task FindRecipient_UnknownEmail_Returns404()
+    {
+        var (sender, _) = await RegisterAsync();
+
+        var response = await sender.GetAsync("/api/wallets/recipient?email=nobody-here@example.com&currency=EUR");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     // ---------------- Helpers ----------------
 
     private static string NewEmail() => $"user-{Guid.NewGuid():N}@example.com";

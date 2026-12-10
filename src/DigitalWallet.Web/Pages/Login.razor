@@ -1,0 +1,134 @@
+@* Log in and sign up on one page; a link switches between the two forms. *@
+@page "/login"
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>@(_registering ? "Create account" : "Log in") · DigitalWallet</PageTitle>
+
+<div class="auth-wrap">
+    <div class="card auth-card">
+        <h1>@(_registering ? "Create your account" : "Welcome back")</h1>
+        <p class="muted">
+            @(_registering ? "Open a free wallet in under a minute." : "Log in to see your wallets and send money.")
+        </p>
+
+        @* EditForm + DataAnnotationsValidator check [Required], [EmailAddress]... in the browser
+           before anything is sent. The API checks again - never trust the client alone. *@
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
+            <DataAnnotationsValidator />
+
+            @if (_registering)
+            {
+                <label class="field">
+                    <span>Full name</span>
+                    <InputText class="input" @bind-Value="_form.FullName" placeholder="Ade Bello" />
+                </label>
+            }
+
+            <label class="field">
+                <span>Email</span>
+                <InputText class="input" type="email" @bind-Value="_form.Email" placeholder="you@example.com" />
+                <ValidationMessage For="() => _form.Email" />
+            </label>
+
+            <label class="field">
+                <span>Password</span>
+                <InputText class="input" type="password" @bind-Value="_form.Password" placeholder="At least 8 characters" />
+                <ValidationMessage For="() => _form.Password" />
+            </label>
+
+            @if (_registering)
+            {
+                <label class="field">
+                    <span>Wallet currency</span>
+                    <InputSelect class="input" @bind-Value="_form.Currency">
+                        @foreach (var currency in Money.Currencies)
+                        {
+                            <option value="@currency">@currency · @Money.Name(currency)</option>
+                        }
+                    </InputSelect>
+                </label>
+            }
+
+            @if (_error is not null)
+            {
+                <div class="alert alert-error">@_error</div>
+            }
+
+            <button type="submit" class="btn btn-primary btn-block" disabled="@_busy">
+                @(_busy ? "Please wait…" : _registering ? "Create account" : "Log in")
+            </button>
+        </EditForm>
+
+        <p class="auth-switch">
+            @(_registering ? "Already have an account?" : "New here?")
+            <button type="button" class="link" @onclick="ToggleMode">
+                @(_registering ? "Log in" : "Create an account")
+            </button>
+        </p>
+    </div>
+</div>
+
+@code {
+    private readonly AuthForm _form = new();
+    private bool _registering;
+    private bool _busy;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Auth.IsLoggedIn)
+            Navigation.NavigateTo(""); // already logged in: go straight to the dashboard
+    }
+
+    private void ToggleMode()
+    {
+        _registering = !_registering;
+        _error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_registering && string.IsNullOrWhiteSpace(_form.FullName))
+        {
+            _error = "Please enter your full name.";
+            return;
+        }
+
+        _busy = true;   // disables the button: no double submits
+        _error = null;
+        try
+        {
+            var session = _registering
+                ? await Api.RegisterAsync(_form.FullName, _form.Email, _form.Password, _form.Currency)
+                : await Api.LoginAsync(_form.Email, _form.Password);
+
+            await Auth.LoginAsync(session);
+            Navigation.NavigateTo("");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message; // e.g. "Invalid email or password."
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Form model. Blazor binding needs settable properties, so we don't reuse the API's init-only DTOs.</summary>
+    private sealed class AuthForm
+    {
+        public string FullName { get; set; } = string.Empty;
+
+        [Required, EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required, MinLength(8, ErrorMessage = "Password must be at least 8 characters.")]
+        public string Password { get; set; } = string.Empty;
+
+        public string Currency { get; set; } = "EUR";
+    }
+}

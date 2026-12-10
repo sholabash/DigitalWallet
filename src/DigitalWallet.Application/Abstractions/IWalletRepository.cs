@@ -12,6 +12,9 @@ public interface IWalletRepository
     Task<bool> OwnerHasCurrencyAsync(Guid ownerId, string currency, CancellationToken cancellationToken);
     void Add(Wallet wallet);
 
+    /// <summary>The wallet in <paramref name="currency"/> owned by the user with this email, or null.</summary>
+    Task<RecipientResponse?> FindRecipientAsync(string normalizedEmail, string currency, CancellationToken cancellationToken);
+
     /// <summary>A page of a wallet's history, newest first.</summary>
     Task<PagedResult<LedgerEntry>> GetEntriesAsync(Guid walletId, int page, int pageSize, CancellationToken cancellationToken);
 }

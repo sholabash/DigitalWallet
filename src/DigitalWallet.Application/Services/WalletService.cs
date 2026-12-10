@@ -1,6 +1,8 @@
 using DigitalWallet.Application.Abstractions;
 using DigitalWallet.Application.Common;
 using DigitalWallet.Application.DTOs;
+using DigitalWallet.Domain.Common;
+using DigitalWallet.Domain.Users;
 using DigitalWallet.Domain.Wallets;
 
 namespace DigitalWallet.Application.Services;
@@ -75,6 +77,41 @@ public sealed class WalletService(
                 return transaction;
             },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Finds the wallet to pay, by the recipient's email and the currency being sent.
+    /// Only a shortened name is returned ("Bola O."), so the lookup can't be used to
+    /// harvest people's full names.
+    /// </summary>
+    public async Task<RecipientResponse> FindRecipientAsync(string email, string currency, CancellationToken cancellationToken)
+    {
+        string normalizedEmail;
+        try
+        {
+            normalizedEmail = User.NormalizeEmail(email);
+        }
+        catch (DomainException)
+        {
+            throw new NotFoundException("Recipient", email);
+        }
+
+        var recipient = await wallets.FindRecipientAsync(normalizedEmail, CurrencyCode.Normalize(currency), cancellationToken)
+            ?? throw new NotFoundException("Recipient", email);
+
+        return recipient with { DisplayName = ShortName(recipient.DisplayName) };
+    }
+
+    /// <summary>"Bola Okafor" becomes "Bola O."</summary>
+    private static string ShortName(string fullName)
+    {
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0 => "Wallet owner",
+            1 => parts[0],
+            _ => $"{parts[0]} {parts[^1][0]}."
+        };
     }
 
     /// <summary>

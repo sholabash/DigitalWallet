@@ -22,6 +22,14 @@ public sealed class WalletsController(WalletService wallets) : ControllerBase
     public async Task<ActionResult<WalletResponse>> GetById(Guid id, CancellationToken cancellationToken) =>
         Ok(await wallets.GetMyWalletAsync(id, cancellationToken));
 
+    /// <summary>Find someone's wallet by email, before sending them money.</summary>
+    [HttpGet("recipient")]
+    public async Task<ActionResult<RecipientResponse>> FindRecipient(
+        [FromQuery, Required] string email,
+        [FromQuery, Required] string currency,
+        CancellationToken cancellationToken) =>
+        Ok(await wallets.FindRecipientAsync(email, currency, cancellationToken));
+
     /// <summary>Open a wallet in another currency.</summary>
     [HttpPost]
     public async Task<ActionResult<WalletResponse>> Open(OpenWalletRequest request, CancellationToken cancellationToken)

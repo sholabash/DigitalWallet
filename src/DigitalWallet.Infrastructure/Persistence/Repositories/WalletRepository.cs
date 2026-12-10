@@ -24,6 +24,15 @@ internal sealed class WalletRepository(AppDbContext db) : IWalletRepository
 
     public void Add(Wallet wallet) => db.Wallets.Add(wallet);
 
+    // LINQ "join" becomes one SQL query: SELECT ... FROM wallets JOIN users ON ... WHERE ...
+    public Task<RecipientResponse?> FindRecipientAsync(
+        string normalizedEmail, string currency, CancellationToken cancellationToken) =>
+        (from wallet in db.Wallets.AsNoTracking()
+         join user in db.Users.AsNoTracking() on wallet.OwnerId equals user.Id
+         where user.Email == normalizedEmail && wallet.Currency == currency
+         select new RecipientResponse(wallet.Id, user.FullName, wallet.Currency))
+        .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<PagedResult<LedgerEntry>> GetEntriesAsync(
         Guid walletId, int page, int pageSize, CancellationToken cancellationToken)
     {

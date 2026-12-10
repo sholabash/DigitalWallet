@@ -1,7 +1,115 @@
-﻿@page "/"
+@* Dashboard: every wallet with its balance, quick actions, and opening a new currency. *@
+@page "/"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
 
-<PageTitle>Home</PageTitle>
+<PageTitle>My wallets · DigitalWallet</PageTitle>
 
-<h1>Hello, world!</h1>
+@if (_wallets is null)
+{
+    <p class="muted">@(_error ?? "Loading your wallets…")</p>
+}
+else
+{
+    <div class="page-head">
+        <div>
+            <h1>Hello, @Auth.FirstName</h1>
+            <p class="muted">Total across your wallets is shown per currency.</p>
+        </div>
+        <a class="btn btn-primary" href="send">Send money</a>
+    </div>
 
-Welcome to your new app.
+    @if (_error is not null)
+    {
+        <div class="alert alert-error">@_error</div>
+    }
+
+    <div class="wallet-grid">
+        @foreach (var wallet in _wallets)
+        {
+            <div class="card wallet-card">
+                <div class="wallet-top">
+                    <span class="badge">@wallet.Currency</span>
+                    <span class="muted small">@Money.Name(wallet.Currency)</span>
+                </div>
+                <div class="wallet-balance">@Money.Format(wallet.Balance, wallet.Currency)</div>
+                <div class="wallet-actions">
+                    <a class="btn btn-light" href="@($"wallets/{wallet.Id}/top-up")">Top up</a>
+                    <a class="btn btn-light" href="@($"send?from={wallet.Id}")">Send</a>
+                    <a class="btn btn-ghost" href="@($"wallets/{wallet.Id}")">History</a>
+                </div>
+            </div>
+        }
+
+        @if (AvailableCurrencies.Any())
+        {
+            <div class="card wallet-card wallet-new">
+                <div class="wallet-top"><span class="muted">Open another wallet</span></div>
+                <select class="input" @bind="_newCurrency">
+                    @foreach (var currency in AvailableCurrencies)
+                    {
+                        <option value="@currency">@currency · @Money.Name(currency)</option>
+                    }
+                </select>
+                <button class="btn btn-primary" disabled="@_busy" @onclick="OpenWalletAsync">
+                    @(_busy ? "Opening…" : $"Open {_newCurrency} wallet")
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<WalletResponse>? _wallets;
+    private string _newCurrency = "";
+    private bool _busy;
+    private string? _error;
+
+    // Currencies the user does not have a wallet for yet (the API allows one per currency).
+    private IEnumerable<string> AvailableCurrencies =>
+        Money.Currencies.Where(c => _wallets is not null && _wallets.All(w => w.Currency != c));
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Simple page guard: no session, no dashboard.
+        if (!Auth.IsLoggedIn)
+        {
+            Navigation.NavigateTo("login");
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _wallets = await Api.GetWalletsAsync();
+            _newCurrency = AvailableCurrencies.FirstOrDefault() ?? "";
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task OpenWalletAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.OpenWalletAsync(_newCurrency);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

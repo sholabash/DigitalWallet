@@ -1,0 +1,99 @@
+@* Add money to one wallet. Simulates a card payment. *@
+@page "/wallets/{WalletId:guid}/top-up"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Top up · DigitalWallet</PageTitle>
+
+<a class="back" href="">← Back to wallets</a>
+
+<div class="card narrow">
+    @if (_wallet is null)
+    {
+        <p class="muted">@(_error ?? "Loading…")</p>
+    }
+    else
+    {
+        <h1>Top up your @_wallet.Currency wallet</h1>
+        <p class="muted">Current balance: <strong>@Money.Format(_wallet.Balance, _wallet.Currency)</strong></p>
+
+        <div class="chips">
+            @foreach (var preset in new[] { 20m, 50m, 100m, 200m })
+            {
+                <button type="button" class="chip @(_amount == preset ? "chip-active" : "")" @onclick="() => _amount = preset">
+                    @Money.Format(preset, _wallet.Currency)
+                </button>
+            }
+        </div>
+
+        <label class="field">
+            <span>Amount</span>
+            <input class="input input-amount" type="number" min="0.01" step="0.01" @bind="_amount" />
+        </label>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-error">@_error</div>
+        }
+        @if (_success is not null)
+        {
+            <div class="alert alert-success">@_success</div>
+        }
+
+        <button class="btn btn-primary btn-block" disabled="@(_busy || _amount <= 0)" @onclick="TopUpAsync">
+            @(_busy ? "Processing…" : $"Add {Money.Format(_amount, _wallet.Currency)}")
+        </button>
+        <p class="muted small center">Demo only: no real card is charged.</p>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid WalletId { get; set; }
+
+    private WalletResponse? _wallet;
+    private decimal _amount = 50m;
+    private bool _busy;
+    private string? _error;
+    private string? _success;
+
+    // One key per top-up. If the request is sent twice (double click, slow network retry),
+    // the API sees the same key and adds the money only once.
+    private string _idempotencyKey = Guid.NewGuid().ToString();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+
+        try
+        {
+            _wallet = await Api.GetWalletAsync(WalletId);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task TopUpAsync()
+    {
+        _busy = true;
+        _error = null;
+        _success = null;
+        try
+        {
+            await Api.TopUpAsync(WalletId, _amount, _idempotencyKey);
+            _wallet = await Api.GetWalletAsync(WalletId);
+            _success = $"Done! New balance: {Money.Format(_wallet.Balance, _wallet.Currency)}";
+            _idempotencyKey = Guid.NewGuid().ToString(); // the NEXT top-up is a new operation
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

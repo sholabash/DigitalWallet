@@ -16,4 +16,7 @@ public sealed record TransactionResponse(
 public sealed record LedgerEntryResponse(
     Guid Id, Guid TransactionId, string Type, decimal Amount, decimal BalanceAfter, DateTime CreatedAtUtc);
 
+/// <summary>Who you are about to pay: their wallet and a shortened name (e.g. "Bola O.").</summary>
+public sealed record RecipientResponse(Guid WalletId, string DisplayName, string Currency);
+
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
