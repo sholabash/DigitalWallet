@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <!-- Entity Framework Core provider for PostgreSQL -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
+    <!-- Microsoft's battle-tested password hasher (PBKDF2 with salt).
+         10.0.16 fixes CVE-2026-136581 / GHSA-47j5-f64q-w7xc (10.0.0-10.0.15 affected). -->
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\DigitalWallet.Application\DigitalWallet.Application.csproj" />
   </ItemGroup>
 </Project>

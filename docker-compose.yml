@@ -1,0 +1,37 @@
+# Run everything with:   JWT_KEY=<long random value> docker compose up --build
+# Or only the database:  docker compose up -d db     (then run the API from Visual Studio)
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: digitalwallet
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres   # local development only
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:                    # the API waits until Postgres really accepts connections
+      test: ["CMD-SHELL", "pg_isready -U postgres -d digitalwallet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=digitalwallet;Username=postgres;Password=postgres"
+      # Empty if JWT_KEY is not set. Compose then still starts "db" on its own, and the
+      # API refuses to start with a clear message (see JwtOptions.Validate).
+      Jwt__Key: ${JWT_KEY:-}
+      Database__MigrateOnStartup: "true"
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

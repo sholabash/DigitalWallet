@@ -16,6 +16,18 @@ public sealed class Wallet
     public decimal Balance { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// Concurrency token. PostgreSQL changes it every time the row is updated.
+    /// When two requests load the same wallet and both try to save, the second save
+    /// sees a different version and fails - so a balance can never be overwritten
+    /// with stale data ("optimistic concurrency").
+    /// </summary>
+    public uint Version { get; private set; }
+
+    /// <summary>
+    /// Ledger entries created on this object since it was loaded or opened.
+    /// The full history lives in the database and is read through a repository.
+    /// </summary>
     public IReadOnlyCollection<LedgerEntry> Entries => _entries.AsReadOnly();
 
     private Wallet() { } // for EF Core

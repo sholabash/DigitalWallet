@@ -1,0 +1,60 @@
+# Run these requests from Visual Studio or VS Code (REST Client extension).
+# 1) Register, 2) copy "accessToken" into @token, 3) copy a wallet id into @walletId.
+
+@baseUrl = https://localhost:7180
+@token = paste-access-token-here
+@walletId = paste-wallet-id-here
+@otherWalletId = paste-another-users-wallet-id-here
+
+### Health check
+GET {{baseUrl}}/api/health
+
+### Register
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "ade@example.com",
+  "fullName": "Ade Bello",
+  "password": "CorrectHorse123!",
+  "currency": "EUR"
+}
+
+### Login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ade@example.com",
+  "password": "CorrectHorse123!"
+}
+
+### My wallets
+GET {{baseUrl}}/api/wallets
+Authorization: Bearer {{token}}
+
+### Top up 100 EUR (change the Idempotency-Key for each new top-up)
+POST {{baseUrl}}/api/wallets/{{walletId}}/top-ups
+Authorization: Bearer {{token}}
+Idempotency-Key: topup-001
+Content-Type: application/json
+
+{
+  "amount": 100.00
+}
+
+### Transfer 25 EUR to another wallet
+POST {{baseUrl}}/api/transfers
+Authorization: Bearer {{token}}
+Idempotency-Key: transfer-001
+Content-Type: application/json
+
+{
+  "fromWalletId": "{{walletId}}",
+  "toWalletId": "{{otherWalletId}}",
+  "amount": 25.00
+}
+
+### Wallet history
+GET {{baseUrl}}/api/wallets/{{walletId}}/entries?page=1&pageSize=20
+Authorization: Bearer {{token}}

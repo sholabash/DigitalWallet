@@ -1,0 +1,93 @@
+using DigitalWallet.Application.Abstractions;
+using DigitalWallet.Application.Common;
+using DigitalWallet.Application.DTOs;
+using DigitalWallet.Domain.Wallets;
+
+namespace DigitalWallet.Application.Services;
+
+/// <summary>Opening wallets, viewing them, their history, and top-ups.</summary>
+public sealed class WalletService(
+    IWalletRepository wallets,
+    ITransactionRepository transactions,
+    IUnitOfWork unitOfWork,
+    IdempotentExecutor executor,
+    ICurrentUser currentUser,
+    TimeProvider time)
+{
+    public const int MaxPageSize = 100;
+
+    public async Task<IReadOnlyList<WalletResponse>> GetMyWalletsAsync(CancellationToken cancellationToken)
+    {
+        var owned = await wallets.GetByOwnerAsync(currentUser.UserId, cancellationToken);
+        return owned.Select(w => w.ToResponse()).ToList();
+    }
+
+    public async Task<WalletResponse> GetMyWalletAsync(Guid walletId, CancellationToken cancellationToken)
+    {
+        var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+        return wallet.ToResponse();
+    }
+
+    public async Task<WalletResponse> OpenWalletAsync(OpenWalletRequest request, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        var wallet = Wallet.Open(userId, request.Currency, time.GetUtcNow().UtcDateTime);
+
+        // One wallet per currency per user (also enforced by a unique index).
+        if (await wallets.OwnerHasCurrencyAsync(userId, wallet.Currency, cancellationToken))
+            throw new ConflictException($"You already have a {wallet.Currency} wallet.");
+
+        wallets.Add(wallet);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return wallet.ToResponse();
+    }
+
+    public async Task<PagedResult<LedgerEntryResponse>> GetHistoryAsync(
+        Guid walletId, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        await GetOwnedWalletAsync(walletId, cancellationToken); // ownership check only
+
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize); // never let a client ask for a million rows
+
+        var result = await wallets.GetEntriesAsync(walletId, page, pageSize, cancellationToken);
+        return new PagedResult<LedgerEntryResponse>(
+            result.Items.Select(e => e.ToResponse()).ToList(), result.Page, result.PageSize, result.TotalCount);
+    }
+
+    public Task<TransactionResponse> TopUpAsync(
+        Guid walletId, TopUpRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+
+        return executor.ExecuteAsync(
+            userId,
+            idempotencyKey,
+            isSameRequest: existing => existing.IsSameRequest(TransactionType.TopUp, null, walletId, request.Amount),
+            operation: async () =>
+            {
+                var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+                var transaction = WalletTransaction.TopUp(
+                    wallet, request.Amount, userId, idempotencyKey, time.GetUtcNow().UtcDateTime);
+
+                transactions.Add(transaction);
+                transactions.AddEntries(wallet.Entries);
+                return transaction;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads a wallet only if the current user owns it. For someone else's wallet we
+    /// answer "not found" (not "forbidden") so we don't even reveal that it exists.
+    /// </summary>
+    private async Task<Wallet> GetOwnedWalletAsync(Guid walletId, CancellationToken cancellationToken)
+    {
+        var wallet = await wallets.GetByIdAsync(walletId, cancellationToken);
+
+        if (wallet is null || wallet.OwnerId != currentUser.UserId)
+            throw new NotFoundException("Wallet", walletId);
+
+        return wallet;
+    }
+}
