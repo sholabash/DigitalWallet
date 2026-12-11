@@ -1,0 +1,223 @@
+@* Convert money between two of my own wallets, with a live preview of the rate. *@
+@page "/exchange"
+@using System.Globalization
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Exchange · DigitalWallet</PageTitle>
+
+<a class="back" href="">← Back to wallets</a>
+
+<div class="card narrow">
+    <h1>Exchange currency</h1>
+
+    @if (_wallets is null)
+    {
+        <p class="muted">@(_error ?? "Loading…")</p>
+    }
+    else if (_wallets.Count < 2)
+    {
+        <p class="muted">You need wallets in two currencies to exchange. Open another wallet from your dashboard first.</p>
+        <a class="btn btn-primary btn-block" href="">Go to my wallets</a>
+    }
+    else if (_done is not null)
+    {
+        <div class="done">
+            <div class="done-icon">⇄</div>
+            <h2>
+                @Money.Format(_done.Amount, _done.Currency) →
+                @Money.Format(_done.ToAmount ?? 0, _done.ToCurrency ?? "")
+            </h2>
+            <p class="muted small">Rate @FormatRate(_done.ExchangeRate ?? 0) · Transaction @_done.Id</p>
+            <div class="row">
+                <a class="btn btn-light" href="">My wallets</a>
+                <button class="btn btn-primary" @onclick="StartOverAsync">Exchange again</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <p class="muted">Move money between your own wallets at today's rate.</p>
+
+        @* "You pay" box *@
+        <div class="fx-box">
+            <div class="fx-label">You pay</div>
+            <div class="fx-row">
+                <input class="fx-amount" type="number" min="0.01" step="0.01"
+                       @bind="_amount" @bind:event="oninput" @bind:after="RefreshQuoteAsync" />
+                <select class="fx-currency" @bind="_fromId" @bind:after="RefreshQuoteAsync">
+                    @foreach (var wallet in _wallets)
+                    {
+                        <option value="@wallet.Id">@wallet.Currency</option>
+                    }
+                </select>
+            </div>
+            <div class="fx-hint">Balance: @(From is null ? "-" : Money.Format(From.Balance, From.Currency))</div>
+        </div>
+
+        @* Swap button flips the two wallets *@
+        <div class="fx-swap-wrap">
+            <button type="button" class="fx-swap" title="Swap" @onclick="SwapAsync">⇅</button>
+        </div>
+
+        @* "You get" box *@
+        <div class="fx-box fx-box-get">
+            <div class="fx-label">You get</div>
+            <div class="fx-row">
+                <div class="fx-amount fx-result">
+                    @(_quote is null ? "-" : _quote.ToAmount.ToString("N2", CultureInfo.InvariantCulture))
+                </div>
+                <select class="fx-currency" @bind="_toId" @bind:after="RefreshQuoteAsync">
+                    @foreach (var wallet in _wallets)
+                    {
+                        <option value="@wallet.Id">@wallet.Currency</option>
+                    }
+                </select>
+            </div>
+            <div class="fx-hint">Balance: @(To is null ? "-" : Money.Format(To.Balance, To.Currency))</div>
+        </div>
+
+        <div class="fx-rate">
+            @if (_quote is not null)
+            {
+                <span>1 @_quote.FromCurrency = <strong>@FormatRate(_quote.Rate) @_quote.ToCurrency</strong></span>
+            }
+            else if (_quoteError is not null)
+            {
+                <span class="text-error">@_quoteError</span>
+            }
+            else
+            {
+                <span class="muted">Enter an amount to see the rate</span>
+            }
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-error">@_error</div>
+        }
+
+        <button class="btn btn-primary btn-block btn-lg" disabled="@(_busy || _quote is null)" @onclick="ConfirmAsync">
+            @(_busy ? "Exchanging…" : _quote is null ? "Exchange" : $"Exchange {Money.Format(_quote.Amount, _quote.FromCurrency)}")
+        </button>
+        <p class="muted small center">Demo rates, fixed in the API.</p>
+    }
+</div>
+
+@code {
+    private List<WalletResponse>? _wallets;
+    private string _fromId = "";
+    private string _toId = "";
+    private decimal _amount = 100m;
+    private ExchangeQuoteResponse? _quote;
+    private TransactionResponse? _done;
+    private bool _busy;
+    private string? _error;
+    private string? _quoteError;
+    private string _idempotencyKey = Guid.NewGuid().ToString();
+    private int _quoteVersion; // ignores slow, out-of-date quote responses
+
+    private WalletResponse? From => _wallets?.FirstOrDefault(w => w.Id.ToString() == _fromId);
+    private WalletResponse? To => _wallets?.FirstOrDefault(w => w.Id.ToString() == _toId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+        await LoadWalletsAsync();
+    }
+
+    private async Task LoadWalletsAsync()
+    {
+        try
+        {
+            _wallets = await Api.GetWalletsAsync();
+            if (_wallets.Count >= 2)
+            {
+                _fromId = _wallets[0].Id.ToString();
+                _toId = _wallets[1].Id.ToString();
+                await RefreshQuoteAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    /// <summary>Asks the API what the current amount would convert to. Runs on every change.</summary>
+    private async Task RefreshQuoteAsync()
+    {
+        _error = null;
+        _quoteError = null;
+        var version = ++_quoteVersion;
+
+        if (From is null || To is null || _amount <= 0)
+        {
+            _quote = null;
+            return;
+        }
+        if (From.Currency == To.Currency)
+        {
+            _quote = null;
+            _quoteError = "Choose two different currencies.";
+            return;
+        }
+
+        try
+        {
+            var quote = await Api.GetExchangeQuoteAsync(From.Currency, To.Currency, _amount);
+            if (version == _quoteVersion) // a newer request was started meanwhile? then drop this one
+                _quote = quote;
+        }
+        catch (ApiException ex)
+        {
+            if (version == _quoteVersion)
+            {
+                _quote = null;
+                _quoteError = ex.Message;
+            }
+        }
+    }
+
+    private async Task SwapAsync()
+    {
+        (_fromId, _toId) = (_toId, _fromId); // tuple swap
+        await RefreshQuoteAsync();
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (From is null || To is null || _quote is null) return;
+
+        if (_amount > From.Balance)
+        {
+            _error = $"You only have {Money.Format(From.Balance, From.Currency)} in your {From.Currency} wallet.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            _done = await Api.ExchangeAsync(From.Id, To.Id, _amount, _idempotencyKey);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartOverAsync()
+    {
+        _done = null;
+        _idempotencyKey = Guid.NewGuid().ToString(); // a new exchange needs a new key
+        await LoadWalletsAsync();                    // refresh balances
+    }
+
+    private static string FormatRate(decimal rate) => rate.ToString("#,0.######", CultureInfo.InvariantCulture);
+}

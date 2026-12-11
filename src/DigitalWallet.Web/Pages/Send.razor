@@ -51,6 +51,11 @@
             <input class="input input-amount" type="number" min="0.01" step="0.01" @bind="_amount" />
         </label>
 
+        <label class="field">
+            <span>What's it for? <span class="muted small">(optional)</span></span>
+            <input class="input" maxlength="140" @bind="_note" placeholder="e.g. Rent, dinner, birthday gift" />
+        </label>
+
         @if (_error is not null)
         {
             <div class="alert alert-error">@_error</div>
@@ -67,6 +72,10 @@
             <div class="review-row"><span class="muted">To</span><strong>@_recipient.DisplayName</strong></div>
             <div class="review-row"><span class="muted">Email</span><span>@_email</span></div>
             <div class="review-row"><span class="muted">From</span><span>Your @FromWallet?.Currency wallet</span></div>
+            @if (!string.IsNullOrWhiteSpace(_note))
+            {
+                <div class="review-row"><span class="muted">Note</span><span>@_note</span></div>
+            }
             <div class="review-row total"><span>Amount</span><strong>@Money.Format(_amount, _recipient.Currency)</strong></div>
         </div>
 
@@ -92,6 +101,7 @@
     private string _fromWalletId = "";
     private string _email = "";
     private decimal _amount = 10m;
+    private string _note = "";
     private RecipientResponse? _recipient;
     private TransactionResponse? _sent;
     private bool _busy;
@@ -161,7 +171,7 @@
         try
         {
             // If this click is retried, the same key makes the API return the first result.
-            _sent = await Api.TransferAsync(FromWallet.Id, _recipient.WalletId, _amount, _idempotencyKey);
+            _sent = await Api.TransferAsync(FromWallet.Id, _recipient.WalletId, _amount, _note, _idempotencyKey);
         }
         catch (ApiException ex)
         {
@@ -178,6 +188,7 @@
         _sent = null;
         _recipient = null;
         _email = "";
+        _note = "";
         _idempotencyKey = Guid.NewGuid().ToString(); // a new payment needs a new key
         _wallets = await Api.GetWalletsAsync();      // refresh balances
     }

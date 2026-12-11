@@ -17,7 +17,10 @@ else
             <h1>Hello, @Auth.FirstName</h1>
             <p class="muted">Total across your wallets is shown per currency.</p>
         </div>
-        <a class="btn btn-primary" href="send">Send money</a>
+        <div class="row">
+            <a class="btn btn-light" href="exchange">⇄ Exchange</a>
+            <a class="btn btn-primary" href="send">Send money</a>
+        </div>
     </div>
 
     @if (_error is not null)

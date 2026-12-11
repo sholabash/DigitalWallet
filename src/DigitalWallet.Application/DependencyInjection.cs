@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<WalletService>();
         services.AddScoped<TransferService>();
+        services.AddScoped<ExchangeService>();
         return services;
     }
 }

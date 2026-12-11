@@ -33,19 +33,44 @@ internal sealed class WalletRepository(AppDbContext db) : IWalletRepository
          select new RecipientResponse(wallet.Id, user.FullName, wallet.Currency))
         .SingleOrDefaultAsync(cancellationToken);
 
-    public async Task<PagedResult<LedgerEntry>> GetEntriesAsync(
+    public async Task<PagedResult<LedgerEntryResponse>> GetEntriesAsync(
         Guid walletId, int page, int pageSize, CancellationToken cancellationToken)
     {
-        var query = db.LedgerEntries.AsNoTracking().Where(e => e.WalletId == walletId);
+        var total = await db.LedgerEntries.CountAsync(e => e.WalletId == walletId, cancellationToken);
+        var items = await QueryEntriesAsync(walletId, null, (page - 1) * pageSize, pageSize, cancellationToken);
 
-        var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(e => e.CreatedAtUtc)
-            .ThenByDescending(e => e.Id) // Guid v7 is time-ordered: a stable tie-breaker
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+        return new PagedResult<LedgerEntryResponse>(items, page, pageSize, total);
+    }
+
+    public async Task<IReadOnlyList<LedgerEntryResponse>> GetEntriesSinceAsync(
+        Guid walletId, DateTime sinceUtc, int maxRows, CancellationToken cancellationToken) =>
+        await QueryEntriesAsync(walletId, sinceUtc, 0, maxRows, cancellationToken);
+
+    /// <summary>
+    /// Ledger entries JOINED with their transaction, so each history line can say WHY the
+    /// money moved (TopUp / Transfer / Exchange) and show the sender's note. One SQL query.
+    /// </summary>
+    private async Task<List<LedgerEntryResponse>> QueryEntriesAsync(
+        Guid walletId, DateTime? sinceUtc, int skip, int take, CancellationToken cancellationToken)
+    {
+        var rows = await (
+                from entry in db.LedgerEntries.AsNoTracking()
+                join transaction in db.Transactions.AsNoTracking() on entry.TransactionId equals transaction.Id
+                where entry.WalletId == walletId && (sinceUtc == null || entry.CreatedAtUtc >= sinceUtc)
+                orderby entry.CreatedAtUtc descending, entry.Id descending // Guid v7 = stable tie-breaker
+                select new
+                {
+                    entry.Id, entry.TransactionId, entry.Type, entry.Amount, entry.BalanceAfter, entry.CreatedAtUtc,
+                    TransactionType = transaction.Type, transaction.Note
+                })
+            .Skip(skip)
+            .Take(take)
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<LedgerEntry>(items, page, pageSize, total);
+        // Enum -> text is done in memory, after the SQL query has run.
+        return rows
+            .Select(r => new LedgerEntryResponse(r.Id, r.TransactionId, r.Type.ToString(), r.Amount,
+                r.BalanceAfter, r.CreatedAtUtc, r.TransactionType.ToString(), r.Note))
+            .ToList();
     }
 }

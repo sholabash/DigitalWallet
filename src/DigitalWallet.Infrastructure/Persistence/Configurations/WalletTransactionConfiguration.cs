@@ -21,6 +21,13 @@ internal sealed class WalletTransactionConfiguration : IEntityTypeConfiguration<
             .HasMaxLength(WalletTransaction.MaxIdempotencyKeyLength)
             .IsRequired();
 
+        builder.Property(t => t.Note).HasMaxLength(WalletTransaction.MaxNoteLength);
+
+        // Exchange-only columns (NULL for top-ups and transfers).
+        builder.Property(t => t.ExchangeRate).HasPrecision(18, 6); // rates need more decimals than money
+        builder.Property(t => t.ToAmount).HasPrecision(18, 2);
+        builder.Property(t => t.ToCurrency).HasMaxLength(3);
+
         // THE idempotency guarantee: the same user can never save the same key twice,
         // even if two identical requests arrive in the same millisecond.
         builder.HasIndex(t => new { t.InitiatedByUserId, t.IdempotencyKey }).IsUnique();

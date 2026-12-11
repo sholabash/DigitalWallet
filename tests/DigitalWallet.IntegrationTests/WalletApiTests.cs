@@ -208,6 +208,61 @@ public sealed class WalletApiTests(ApiFactory factory) : IClassFixture<ApiFactor
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Exchange_BetweenMyWallets_UsesTheQuotedRate()
+    {
+        var (client, _) = await RegisterAsync(); // starts with a EUR wallet
+        var euros = await GetMainWalletAsync(client);
+        var naira = await ReadAsync<WalletResponse>(await client.PostAsJsonAsync("/api/wallets", new { currency = "NGN" }));
+        await TopUpAsync(client, euros.Id, 100m);
+
+        var quote = await ReadAsync<ExchangeQuoteResponse>(
+            await client.GetAsync("/api/exchange/quote?from=EUR&to=NGN&amount=10"));
+        var response = await PostWithKeyAsync(client, "/api/exchange",
+            new { fromWalletId = euros.Id, toWalletId = naira.Id, amount = 10m });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var wallets = await ReadAsync<List<WalletResponse>>(await client.GetAsync("/api/wallets"));
+        Assert.Equal(90m, wallets.Single(w => w.Currency == "EUR").Balance);
+        Assert.Equal(quote.ToAmount, wallets.Single(w => w.Currency == "NGN").Balance);
+    }
+
+    [Fact]
+    public async Task Transfer_Note_ShowsInTheReceiversHistory()
+    {
+        var (sender, _) = await RegisterAsync();
+        var (receiver, _) = await RegisterAsync();
+        var from = await GetMainWalletAsync(sender);
+        var to = await GetMainWalletAsync(receiver);
+        await TopUpAsync(sender, from.Id, 50m);
+
+        await PostWithKeyAsync(sender, "/api/transfers",
+            new { fromWalletId = from.Id, toWalletId = to.Id, amount = 20m, note = "Rent for March" });
+
+        var history = await ReadAsync<PagedResult<LedgerEntryResponse>>(
+            await receiver.GetAsync($"/api/wallets/{to.Id}/entries"));
+        var entry = Assert.Single(history.Items);
+        Assert.Equal("Transfer", entry.TransactionType);
+        Assert.Equal("Rent for March", entry.Note);
+    }
+
+    [Fact]
+    public async Task Statement_IsACsvFile()
+    {
+        var (client, _) = await RegisterAsync();
+        var wallet = await GetMainWalletAsync(client);
+        await TopUpAsync(client, wallet.Id, 25m);
+
+        var response = await client.GetAsync($"/api/wallets/{wallet.Id}/statement?days=30");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/csv", response.Content.Headers.ContentType?.MediaType);
+        var csv = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Date (UTC),Direction,Transaction", csv);
+        Assert.Contains("TopUp", csv);
+        Assert.Contains("25.00", csv);
+    }
+
     // ---------------- Helpers ----------------
 
     private static string NewEmail() => $"user-{Guid.NewGuid():N}@example.com";

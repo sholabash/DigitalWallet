@@ -1,5 +1,6 @@
-@* Log in and sign up on one page; a link switches between the two forms. *@
+@* Split-screen login: brand panel on the left, form on the right (stacked on phones). *@
 @page "/login"
+@layout AuthLayout
 @using System.ComponentModel.DataAnnotations
 @inject ApiClient Api
 @inject AuthState Auth
@@ -7,75 +8,169 @@
 
 <PageTitle>@(_registering ? "Create account" : "Log in") · DigitalWallet</PageTitle>
 
-<div class="auth-wrap">
-    <div class="card auth-card">
-        <h1>@(_registering ? "Create your account" : "Welcome back")</h1>
-        <p class="muted">
-            @(_registering ? "Open a free wallet in under a minute." : "Log in to see your wallets and send money.")
-        </p>
+<div class="auth-split">
+    @* ---------------- Left: brand / marketing panel ---------------- *@
+    <section class="auth-hero">
+        <div class="hero-glow hero-glow-1"></div>
+        <div class="hero-glow hero-glow-2"></div>
 
-        @* EditForm + DataAnnotationsValidator check [Required], [EmailAddress]... in the browser
-           before anything is sent. The API checks again - never trust the client alone. *@
-        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
-            <DataAnnotationsValidator />
+        <div class="hero-inner">
+            <div class="hero-brand">
+                <span class="brand-mark brand-mark-light">DW</span>
+                <span>DigitalWallet</span>
+            </div>
 
-            @if (_registering)
-            {
+            <h2 class="hero-title">Send, hold and exchange money in seconds.</h2>
+            <p class="hero-sub">Multi-currency wallets in EUR, GBP, USD and NGN, on a bank-grade double-entry ledger.</p>
+
+            @* A decorative "card" - pure HTML/CSS, no image files. *@
+            <div class="mock-card" aria-hidden="true">
+                <div class="mock-row">
+                    <span class="mock-label">EUR wallet</span>
+                    <span class="mock-chip"></span>
+                </div>
+                <div class="mock-balance">€2,450.00</div>
+                <div class="mock-row mock-foot">
+                    <span>@(string.IsNullOrWhiteSpace(_form.FullName) ? "Your name" : _form.FullName)</span>
+                    <span>•••• 4821</span>
+                </div>
+            </div>
+
+            <ul class="hero-points">
+                <li><span class="point-icon">⚡</span> Instant transfers by email</li>
+                <li><span class="point-icon">🛡️</span> Never charged twice: idempotent payments</li>
+                <li><span class="point-icon">🌍</span> Exchange between 4 currencies</li>
+                <li><span class="point-icon">📄</span> Download statements for Excel</li>
+            </ul>
+        </div>
+    </section>
+
+    @* ---------------- Right: the form ---------------- *@
+    <section class="auth-panel">
+        <div class="auth-form">
+            <div class="mobile-brand">
+                <span class="brand-mark">DW</span><span>DigitalWallet</span>
+            </div>
+
+            @* Segmented control: two tabs that switch between log in and sign up. *@
+            <div class="segmented" role="tablist">
+                <button type="button" role="tab" class="@(!_registering ? "active" : "")" @onclick="() => SetMode(false)">Log in</button>
+                <button type="button" role="tab" class="@(_registering ? "active" : "")" @onclick="() => SetMode(true)">Sign up</button>
+            </div>
+
+            <h1>@(_registering ? "Create your account" : "Welcome back 👋")</h1>
+            <p class="muted auth-lead">
+                @(_registering ? "Open a free wallet in under a minute." : "Log in to see your wallets and move money.")
+            </p>
+
+            @* EditForm + DataAnnotationsValidator check [Required], [EmailAddress]... in the browser
+               before anything is sent. The API checks again - never trust the client alone. *@
+            <EditForm Model="_form" OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+
+                @if (_registering)
+                {
+                    <label class="field">
+                        <span>Full name</span>
+                        <InputText class="input" @bind-Value="_form.FullName" placeholder="Ade Bello" autocomplete="name" />
+                    </label>
+                }
+
                 <label class="field">
-                    <span>Full name</span>
-                    <InputText class="input" @bind-Value="_form.FullName" placeholder="Ade Bello" />
+                    <span>Email</span>
+                    <InputText class="input" type="email" @bind-Value="_form.Email" placeholder="you@example.com" autocomplete="email" />
+                    <ValidationMessage For="() => _form.Email" />
                 </label>
-            }
 
-            <label class="field">
-                <span>Email</span>
-                <InputText class="input" type="email" @bind-Value="_form.Email" placeholder="you@example.com" />
-                <ValidationMessage For="() => _form.Email" />
-            </label>
-
-            <label class="field">
-                <span>Password</span>
-                <InputText class="input" type="password" @bind-Value="_form.Password" placeholder="At least 8 characters" />
-                <ValidationMessage For="() => _form.Password" />
-            </label>
-
-            @if (_registering)
-            {
                 <label class="field">
-                    <span>Wallet currency</span>
-                    <InputSelect class="input" @bind-Value="_form.Currency">
-                        @foreach (var currency in Money.Currencies)
-                        {
-                            <option value="@currency">@currency · @Money.Name(currency)</option>
-                        }
-                    </InputSelect>
+                    <span>Password</span>
+                    <div class="input-with-action">
+                        @* Plain <input> with oninput so the strength meter updates on every key press. *@
+                        <input class="input" type="@(_showPassword ? "text" : "password")"
+                               @bind="_form.Password" @bind:event="oninput"
+                               placeholder="At least 8 characters"
+                               autocomplete="@(_registering ? "new-password" : "current-password")" />
+                        <button type="button" class="input-action" @onclick="() => _showPassword = !_showPassword">
+                            @(_showPassword ? "Hide" : "Show")
+                        </button>
+                    </div>
+                    <ValidationMessage For="() => _form.Password" />
                 </label>
-            }
 
-            @if (_error is not null)
-            {
-                <div class="alert alert-error">@_error</div>
-            }
+                @if (_registering && _form.Password.Length > 0)
+                {
+                    <div class="strength">
+                        <div class="strength-bar">
+                            @for (var i = 1; i <= 4; i++)
+                            {
+                                <span class="@(i <= Strength ? $"on s{Strength}" : "")"></span>
+                            }
+                        </div>
+                        <span class="small muted">@StrengthLabel</span>
+                    </div>
+                }
 
-            <button type="submit" class="btn btn-primary btn-block" disabled="@_busy">
-                @(_busy ? "Please wait…" : _registering ? "Create account" : "Log in")
-            </button>
-        </EditForm>
+                @if (_registering)
+                {
+                    <label class="field">
+                        <span>First wallet currency</span>
+                        <InputSelect class="input" @bind-Value="_form.Currency">
+                            @foreach (var currency in Money.Currencies)
+                            {
+                                <option value="@currency">@currency · @Money.Name(currency)</option>
+                            }
+                        </InputSelect>
+                    </label>
+                }
 
-        <p class="auth-switch">
-            @(_registering ? "Already have an account?" : "New here?")
-            <button type="button" class="link" @onclick="ToggleMode">
-                @(_registering ? "Log in" : "Create an account")
-            </button>
-        </p>
-    </div>
+                @if (_error is not null)
+                {
+                    <div class="alert alert-error">@_error</div>
+                }
+
+                <button type="submit" class="btn btn-primary btn-block btn-lg" disabled="@_busy">
+                    @if (_busy)
+                    {
+                        <span class="spinner"></span>
+                    }
+                    @(_busy ? "Please wait…" : _registering ? "Create account" : "Log in")
+                </button>
+            </EditForm>
+
+            <p class="fine-print">Demo project · no real money is moved.</p>
+        </div>
+    </section>
 </div>
 
 @code {
     private readonly AuthForm _form = new();
     private bool _registering;
+    private bool _showPassword;
     private bool _busy;
     private string? _error;
+
+    /// <summary>0-4: one point each for length 8+, a digit, upper + lower case, a symbol.</summary>
+    private int Strength
+    {
+        get
+        {
+            var p = _form.Password;
+            var score = 0;
+            if (p.Length >= 8) score++;
+            if (p.Any(char.IsDigit)) score++;
+            if (p.Any(char.IsUpper) && p.Any(char.IsLower)) score++;
+            if (p.Any(c => !char.IsLetterOrDigit(c))) score++;
+            return score;
+        }
+    }
+
+    private string StrengthLabel => Strength switch
+    {
+        <= 1 => "Weak - add numbers and symbols",
+        2 => "Fair",
+        3 => "Good",
+        _ => "Strong"
+    };
 
     protected override void OnInitialized()
     {
@@ -83,9 +178,9 @@
             Navigation.NavigateTo(""); // already logged in: go straight to the dashboard
     }
 
-    private void ToggleMode()
+    private void SetMode(bool registering)
     {
-        _registering = !_registering;
+        _registering = registering;
         _error = null;
     }
 

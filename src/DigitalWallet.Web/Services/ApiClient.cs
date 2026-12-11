@@ -43,11 +43,38 @@ public sealed class ApiClient(HttpClient http, AuthState auth, NavigationManager
     public Task<TransactionResponse> TopUpAsync(Guid walletId, decimal amount, string idempotencyKey) =>
         SendAsync<TransactionResponse>(HttpMethod.Post, $"api/wallets/{walletId}/top-ups", new { amount }, idempotencyKey);
 
-    public Task<TransactionResponse> TransferAsync(Guid fromWalletId, Guid toWalletId, decimal amount, string idempotencyKey) =>
-        SendAsync<TransactionResponse>(HttpMethod.Post, "api/transfers", new { fromWalletId, toWalletId, amount }, idempotencyKey);
+    public Task<TransactionResponse> TransferAsync(Guid fromWalletId, Guid toWalletId, decimal amount, string? note, string idempotencyKey) =>
+        SendAsync<TransactionResponse>(HttpMethod.Post, "api/transfers", new { fromWalletId, toWalletId, amount, note }, idempotencyKey);
+
+    // ---------- Currency exchange ----------
+    public Task<ExchangeQuoteResponse> GetExchangeQuoteAsync(string fromCurrency, string toCurrency, decimal amount) =>
+        SendAsync<ExchangeQuoteResponse>(HttpMethod.Get,
+            $"api/exchange/quote?from={fromCurrency}&to={toCurrency}&amount={amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+
+    public Task<TransactionResponse> ExchangeAsync(Guid fromWalletId, Guid toWalletId, decimal amount, string idempotencyKey) =>
+        SendAsync<TransactionResponse>(HttpMethod.Post, "api/exchange", new { fromWalletId, toWalletId, amount }, idempotencyKey);
+
+    // ---------- Statement (a file, not JSON) ----------
+    public async Task<byte[]> DownloadStatementAsync(Guid walletId, int days)
+    {
+        using var response = await SendCoreAsync(HttpMethod.Get, $"api/wallets/{walletId}/statement?days={days}");
+        return await response.Content.ReadAsByteArrayAsync();
+    }
 
     // ---------- Shared plumbing ----------
+    /// <summary>Sends a request and reads the JSON response as <typeparamref name="T"/>.</summary>
     private async Task<T> SendAsync<T>(HttpMethod method, string url, object? body = null, string? idempotencyKey = null)
+    {
+        using var response = await SendCoreAsync(method, url, body, idempotencyKey);
+        return await response.Content.ReadFromJsonAsync<T>()
+            ?? throw new ApiException((int)response.StatusCode, "The server sent an empty response.");
+    }
+
+    /// <summary>
+    /// Builds and sends the request (token, Idempotency-Key, JSON body) and turns errors into
+    /// ApiException. Returns the successful response; the caller disposes it.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string url, object? body = null, string? idempotencyKey = null)
     {
         using var request = new HttpRequestMessage(method, url);
 
@@ -71,6 +98,9 @@ public sealed class ApiClient(HttpClient http, AuthState auth, NavigationManager
             throw new ApiException(0, $"Cannot reach the API at {http.BaseAddress}. Is it running?");
         }
 
+        if (response.IsSuccessStatusCode)
+            return response;
+
         using (response)
         {
             // Token expired or invalid: log out and send the user to the login page.
@@ -81,11 +111,7 @@ public sealed class ApiClient(HttpClient http, AuthState auth, NavigationManager
                 throw new ApiException(401, "Your session expired. Please log in again.");
             }
 
-            if (!response.IsSuccessStatusCode)
-                throw new ApiException((int)response.StatusCode, await ReadErrorMessageAsync(response));
-
-            return await response.Content.ReadFromJsonAsync<T>()
-                ?? throw new ApiException((int)response.StatusCode, "The server sent an empty response.");
+            throw new ApiException((int)response.StatusCode, await ReadErrorMessageAsync(response));
         }
     }
 

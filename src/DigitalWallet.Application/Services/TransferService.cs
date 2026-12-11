@@ -34,7 +34,7 @@ public sealed class TransferService(
                     ?? throw new NotFoundException("Wallet", request.ToWalletId);
 
                 var transaction = WalletTransaction.Transfer(
-                    from, to, request.Amount, userId, idempotencyKey, time.GetUtcNow().UtcDateTime);
+                    from, to, request.Amount, userId, idempotencyKey, time.GetUtcNow().UtcDateTime, request.Note);
 
                 // One transaction row + two ledger entries (debit and credit), plus the two
                 // updated balances, are all saved together by the unit of work.

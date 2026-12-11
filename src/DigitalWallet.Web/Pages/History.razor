@@ -3,6 +3,7 @@
 @inject ApiClient Api
 @inject AuthState Auth
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>History · DigitalWallet</PageTitle>
 
@@ -21,6 +22,9 @@ else
             <p class="muted">@Money.Name(_wallet.Currency) wallet · opened @_wallet.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</p>
         </div>
         <div class="row">
+            <button class="btn btn-light" disabled="@_downloading" @onclick="DownloadStatementAsync">
+                @(_downloading ? "Preparing…" : "⬇ Statement (CSV)")
+            </button>
             <a class="btn btn-light" href="@($"wallets/{WalletId}/top-up")">Top up</a>
             <a class="btn btn-primary" href="@($"send?from={WalletId}")">Send</a>
         </div>
@@ -37,7 +41,7 @@ else
         {
             <table class="table">
                 <thead>
-                    <tr><th>Date</th><th>Type</th><th class="num">Amount</th><th class="num">Balance after</th></tr>
+                    <tr><th>Date</th><th>Details</th><th>Type</th><th class="num">Amount</th><th class="num">Balance after</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var entry in _history.Items)
@@ -45,6 +49,13 @@ else
                         var isCredit = entry.Type == "Credit";
                         <tr>
                             <td>@entry.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm")</td>
+                            <td>
+                                <div class="details">@Describe(entry)</div>
+                                @if (!string.IsNullOrWhiteSpace(entry.Note))
+                                {
+                                    <div class="note">“@entry.Note”</div>
+                                }
+                            </td>
                             <td><span class="pill @(isCredit ? "pill-in" : "pill-out")">@(isCredit ? "Money in" : "Money out")</span></td>
                             <td class="num @(isCredit ? "amount-in" : "amount-out")">
                                 @(isCredit ? "+" : "−")@Money.Format(entry.Amount, _wallet.Currency)
@@ -73,6 +84,7 @@ else
     private PagedResult<LedgerEntryResponse>? _history;
     private int _page = 1;
     private string? _error;
+    private bool _downloading;
 
     private int TotalPages => _history is null ? 1 : Math.Max(1, (int)Math.Ceiling(_history.TotalCount / (double)PageSize));
 
@@ -88,6 +100,42 @@ else
         catch (ApiException ex)
         {
             _error = ex.Message;
+        }
+    }
+
+    /// <summary>Human-readable reason for the entry.</summary>
+    private static string Describe(LedgerEntryResponse entry) => (entry.TransactionType, entry.Type) switch
+    {
+        ("TopUp", _) => "Top-up",
+        ("Transfer", "Credit") => "Transfer received",
+        ("Transfer", _) => "Transfer sent",
+        ("Exchange", "Credit") => "Currency exchange (in)",
+        ("Exchange", _) => "Currency exchange (out)",
+        _ => entry.TransactionType
+    };
+
+    /// <summary>
+    /// Downloads the CSV from the API (with our token), then asks the browser to save it.
+    /// A plain link wouldn't work here: links can't send the Authorization header.
+    /// </summary>
+    private async Task DownloadStatementAsync()
+    {
+        if (_wallet is null) return;
+
+        _downloading = true;
+        try
+        {
+            var bytes = await Api.DownloadStatementAsync(WalletId, 90);
+            var fileName = $"statement-{_wallet.Currency}-{DateTime.Now:yyyy-MM-dd}.csv";
+            await JS.InvokeVoidAsync("downloadFile", fileName, "text/csv", Convert.ToBase64String(bytes));
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _downloading = false;
         }
     }
 

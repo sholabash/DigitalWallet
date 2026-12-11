@@ -52,9 +52,22 @@ public sealed class WalletService(
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize); // never let a client ask for a million rows
 
-        var result = await wallets.GetEntriesAsync(walletId, page, pageSize, cancellationToken);
-        return new PagedResult<LedgerEntryResponse>(
-            result.Items.Select(e => e.ToResponse()).ToList(), result.Page, result.PageSize, result.TotalCount);
+        return await wallets.GetEntriesAsync(walletId, page, pageSize, cancellationToken);
+    }
+
+    public const int MaxStatementRows = 10_000;
+
+    /// <summary>A CSV statement of the last <paramref name="days"/> days, oldest first, ready to open in Excel.</summary>
+    public async Task<StatementFile> GetStatementAsync(Guid walletId, int days, CancellationToken cancellationToken)
+    {
+        var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+
+        days = Math.Clamp(days, 1, 366);
+        var now = time.GetUtcNow().UtcDateTime;
+        var entries = await wallets.GetEntriesSinceAsync(walletId, now.AddDays(-days), MaxStatementRows, cancellationToken);
+
+        var content = StatementCsv.Build(wallet.Currency, entries.Reverse()); // statements read oldest -> newest
+        return new StatementFile($"statement-{wallet.Currency}-{now:yyyy-MM-dd}.csv", content);
     }
 
     public Task<TransactionResponse> TopUpAsync(

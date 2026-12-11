@@ -45,6 +45,16 @@ public sealed class WalletsController(WalletService wallets) : ControllerBase
         Guid id, CancellationToken cancellationToken, [FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         Ok(await wallets.GetHistoryAsync(id, page, pageSize, cancellationToken));
 
+    /// <summary>Download a CSV statement of the last N days (default 90), oldest first.</summary>
+    [HttpGet("{id:guid}/statement")]
+    public async Task<IActionResult> DownloadStatement(
+        Guid id, CancellationToken cancellationToken, [FromQuery] int days = 90)
+    {
+        var statement = await wallets.GetStatementAsync(id, days, cancellationToken);
+        // File(...) sets Content-Type and "Content-Disposition: attachment", so browsers save it.
+        return File(statement.Content, "text/csv", statement.FileName);
+    }
+
     /// <summary>Add money to one of my wallets. Requires an Idempotency-Key header.</summary>
     [HttpPost("{id:guid}/top-ups")]
     public async Task<ActionResult<TransactionResponse>> TopUp(

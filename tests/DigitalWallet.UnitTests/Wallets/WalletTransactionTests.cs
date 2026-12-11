@@ -93,6 +93,82 @@ public class WalletTransactionTests
         Assert.Equal(0m, wallet.Balance);
     }
 
+    // ---------------- Notes ----------------
+
+    [Fact]
+    public void Transfer_KeepsATrimmedNote()
+    {
+        var from = NewWallet(balance: 50m);
+        var to = NewWallet();
+
+        var transaction = WalletTransaction.Transfer(from, to, 10m, UserId, "key-1", Now, "  Rent for March  ");
+
+        Assert.Equal("Rent for March", transaction.Note);
+    }
+
+    [Fact]
+    public void Transfer_NoteLongerThan140Characters_Throws()
+    {
+        var from = NewWallet(balance: 50m);
+        var to = NewWallet();
+
+        Assert.Throws<DomainException>(() =>
+            WalletTransaction.Transfer(from, to, 10m, UserId, "key-1", Now, new string('x', 141)));
+        Assert.Equal(50m, from.Balance); // nothing moved
+    }
+
+    // ---------------- Currency exchange ----------------
+
+    [Fact]
+    public void Exchange_ConvertsWithTheRate_AndRoundsToCents()
+    {
+        var owner = Guid.NewGuid();
+        var euros = Wallet.Open(owner, "EUR", Now);
+        euros.Credit(100m, Guid.NewGuid(), Now);
+        var naira = Wallet.Open(owner, "NGN", Now);
+
+        var transaction = WalletTransaction.Exchange(euros, naira, 10m, 1650.123456m, owner, "fx-1", Now);
+
+        // 10 x 1650.123456 = 16501.23456 -> rounded to 16501.23
+        Assert.Equal(90m, euros.Balance);
+        Assert.Equal(16501.23m, naira.Balance);
+        Assert.Equal(16501.23m, transaction.ToAmount);
+        Assert.Equal("NGN", transaction.ToCurrency);
+        Assert.Equal(TransactionType.Exchange, transaction.Type);
+    }
+
+    [Fact]
+    public void ConvertAmount_UsesBankersRounding()
+    {
+        // Exactly half a cent goes to the nearest EVEN cent.
+        Assert.Equal(0.12m, WalletTransaction.ConvertAmount(1m, 0.125m)); // 2 is even
+        Assert.Equal(0.14m, WalletTransaction.ConvertAmount(1m, 0.135m)); // 4 is even
+    }
+
+    [Fact]
+    public void Exchange_ToSomeoneElsesWallet_Throws()
+    {
+        var mine = Wallet.Open(Guid.NewGuid(), "EUR", Now);
+        mine.Credit(100m, Guid.NewGuid(), Now);
+        var theirs = Wallet.Open(Guid.NewGuid(), "NGN", Now);
+
+        Assert.Throws<DomainException>(() =>
+            WalletTransaction.Exchange(mine, theirs, 10m, 1650m, mine.OwnerId, "fx-1", Now));
+        Assert.Equal(100m, mine.Balance);
+    }
+
+    [Fact]
+    public void Exchange_SameCurrency_Throws()
+    {
+        var owner = Guid.NewGuid();
+        var first = Wallet.Open(owner, "EUR", Now);
+        first.Credit(100m, Guid.NewGuid(), Now);
+        var second = Wallet.Open(owner, "EUR", Now); // same owner, same currency
+
+        Assert.Throws<DomainException>(() =>
+            WalletTransaction.Exchange(first, second, 10m, 1m, owner, "fx-1", Now));
+    }
+
     [Fact]
     public void IsSameRequest_DetectsAReusedKeyForADifferentAmount()
     {

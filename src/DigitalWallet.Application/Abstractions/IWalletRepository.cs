@@ -15,6 +15,9 @@ public interface IWalletRepository
     /// <summary>The wallet in <paramref name="currency"/> owned by the user with this email, or null.</summary>
     Task<RecipientResponse?> FindRecipientAsync(string normalizedEmail, string currency, CancellationToken cancellationToken);
 
-    /// <summary>A page of a wallet's history, newest first.</summary>
-    Task<PagedResult<LedgerEntry>> GetEntriesAsync(Guid walletId, int page, int pageSize, CancellationToken cancellationToken);
+    /// <summary>A page of a wallet's history, newest first, with each entry's transaction type and note.</summary>
+    Task<PagedResult<LedgerEntryResponse>> GetEntriesAsync(Guid walletId, int page, int pageSize, CancellationToken cancellationToken);
+
+    /// <summary>All entries since <paramref name="sinceUtc"/> (newest first, at most <paramref name="maxRows"/>), for statements.</summary>
+    Task<IReadOnlyList<LedgerEntryResponse>> GetEntriesSinceAsync(Guid walletId, DateTime sinceUtc, int maxRows, CancellationToken cancellationToken);
 }

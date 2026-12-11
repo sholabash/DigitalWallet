@@ -10,7 +10,8 @@ public static class Mapping
 
     public static TransactionResponse ToResponse(this WalletTransaction transaction) =>
         new(transaction.Id, transaction.Type.ToString(), transaction.FromWalletId, transaction.ToWalletId,
-            transaction.Amount, transaction.Currency, transaction.CreatedAtUtc);
+            transaction.Amount, transaction.Currency, transaction.CreatedAtUtc,
+            transaction.Note, transaction.ExchangeRate, transaction.ToAmount, transaction.ToCurrency);
 
     public static LedgerEntryResponse ToResponse(this LedgerEntry entry) =>
         new(entry.Id, entry.TransactionId, entry.Type.ToString(), entry.Amount, entry.BalanceAfter, entry.CreatedAtUtc);

@@ -52,4 +52,22 @@ public sealed class TransferRequest
 
     [Range(0.01, 1_000_000)]
     public decimal Amount { get; init; }
+
+    /// <summary>Optional message, e.g. "Rent for March". Shown in both wallets' history.</summary>
+    [StringLength(140)]
+    public string? Note { get; init; }
+}
+
+/// <summary>Convert money between two of my own wallets (e.g. EUR to NGN).</summary>
+public sealed class ExchangeRequest
+{
+    [Required]
+    public Guid FromWalletId { get; init; }
+
+    [Required]
+    public Guid ToWalletId { get; init; }
+
+    /// <summary>Amount to take from the source wallet, in its currency.</summary>
+    [Range(0.01, 1_000_000)]
+    public decimal Amount { get; init; }
 }

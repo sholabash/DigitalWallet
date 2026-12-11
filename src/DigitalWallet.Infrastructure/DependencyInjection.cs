@@ -1,4 +1,5 @@
 using DigitalWallet.Application.Abstractions;
+using DigitalWallet.Infrastructure.Exchange;
 using DigitalWallet.Infrastructure.Persistence;
 using DigitalWallet.Infrastructure.Persistence.Repositories;
 using DigitalWallet.Infrastructure.Security;
@@ -23,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<ITransactionRepository, TransactionRepository>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
+        services.AddSingleton<IExchangeRateProvider, FixedExchangeRateProvider>();
 
         // The real clock. Tests can swap in a fake TimeProvider to control "now".
         services.AddSingleton(TimeProvider.System);
