@@ -1,14 +1,17 @@
 using System.Text;
 using DigitalWallet.Api;
+using DigitalWallet.Api.Background;
 using DigitalWallet.Api.ErrorHandling;
 using DigitalWallet.Api.Security;
 using DigitalWallet.Application;
 using DigitalWallet.Application.Abstractions;
+using DigitalWallet.Application.Services;
 using DigitalWallet.Infrastructure;
 using DigitalWallet.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -52,8 +55,31 @@ builder.Services
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30) // small tolerance for clock differences between servers
         };
+
+        // A token stays valid for up to an hour, but a suspended user must be locked out NOW.
+        // After the signature checks pass, look the user up once (primary-key query) and reject
+        // the request if the account was suspended since the token was issued.
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var sub = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                var users = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+
+                if (!Guid.TryParse(sub, out var userId) ||
+                    !await users.IsActiveAsync(userId, context.HttpContext.RequestAborted))
+                {
+                    context.Fail("Account is suspended or no longer exists.");
+                }
+            }
+        };
     });
-builder.Services.AddAuthorization();
+
+// "admin" policy: the token must contain role = Admin. Used by AdminController.
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(AuthPolicies.Admin, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(AuthPolicies.RoleClaim, "Admin"));
 
 // Max N register/login calls per minute. Configurable so tests can raise it.
 var authPermitLimit = configuration.GetValue("RateLimiting:AuthPermitLimit", 10);
@@ -83,6 +109,11 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();    // exceptions
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();                                     // API description at /openapi/v1.json
 
+// The job that sends scheduled transfers every minute. Switched off in tests, which
+// call ScheduledTransferService.RunDueAsync directly with a chosen time instead.
+if (configuration.GetValue("ScheduledTransfers:WorkerEnabled", true))
+    builder.Services.AddHostedService<ScheduledTransferWorker>();
+
 var app = builder.Build();
 
 // ---------------------------------------------------------------------------
@@ -93,6 +124,17 @@ if (configuration.GetValue<bool>("Database:MigrateOnStartup"))
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
+}
+
+// Promote the users listed in "Admin:Emails" (user-secrets) to Admin. See AdminBootstrapper.
+var adminEmails = configuration.GetSection("Admin:Emails").Get<string[]>() ?? [];
+if (adminEmails.Length > 0)
+{
+    using var scope = app.Services.CreateScope();
+    var bootstrapper = scope.ServiceProvider.GetRequiredService<AdminBootstrapper>();
+    var promoted = await bootstrapper.PromoteAsync(adminEmails, CancellationToken.None);
+    if (promoted.Count > 0)
+        app.Logger.LogInformation("Promoted to admin: {Emails}", string.Join(", ", promoted));
 }
 
 // ---------------------------------------------------------------------------

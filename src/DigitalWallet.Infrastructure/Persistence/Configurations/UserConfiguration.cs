@@ -18,6 +18,10 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.FullName).HasMaxLength(200).IsRequired();
         builder.Property(u => u.PasswordHash).IsRequired();
 
+        // Stored as text ("Customer"/"Admin"). Existing rows get "Customer" when the migration runs.
+        builder.Property(u => u.Role).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(UserRole.Customer).HasSentinel(UserRole.Customer);
+
         // The database guarantees one account per email, even under parallel sign-ups.
         builder.HasIndex(u => u.Email).IsUnique();
     }

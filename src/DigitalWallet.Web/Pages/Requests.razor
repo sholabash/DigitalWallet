@@ -1,0 +1,224 @@
+@* Payment requests: ask someone for money, and pay or decline requests sent to you. *@
+@page "/requests"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Requests · DigitalWallet</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Payment requests</h1>
+        <p class="muted">Ask a friend to pay you back, or settle what others asked you for.</p>
+    </div>
+</div>
+
+@if (_message is not null)
+{
+    <div class="alert @(_messageIsError ? "alert-error" : "alert-success")">@_message</div>
+}
+
+@if (_wallets is null || _requests is null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="split">
+        @* ---------- New request ---------- *@
+        <div class="card">
+            <h2>Request money</h2>
+            @if (_wallets.Count == 0)
+            {
+                <p class="muted">Open a wallet first.</p>
+            }
+            else
+            {
+                <div class="field">
+                    <label>From (their email)</label>
+                    <input class="input" type="email" placeholder="friend@example.com" @bind="_payerEmail" />
+                </div>
+                <div class="field">
+                    <label>Into my wallet</label>
+                    <select class="input" @bind="_toWalletId">
+                        @foreach (var w in _wallets)
+                        {
+                            <option value="@w.Id">@w.Currency · @Money.Format(w.Balance, w.Currency)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Amount</label>
+                    <input class="input" type="number" min="0.01" step="0.01" @bind="_amount" />
+                </div>
+                <div class="field">
+                    <label>What's it for? (optional)</label>
+                    <input class="input" maxlength="140" placeholder="Dinner on Friday" @bind="_note" />
+                </div>
+                <button class="btn btn-primary btn-block" disabled="@_busy" @onclick="CreateAsync">
+                    @(_busy ? "Sending…" : "Send request")
+                </button>
+            }
+        </div>
+
+        @* ---------- Waiting for me ---------- *@
+        <div class="card">
+            <h2>Waiting for you</h2>
+            @{ var incoming = _requests.Where(r => r.Direction == "Incoming" && r.Status == "Pending").ToList(); }
+            @if (incoming.Count == 0)
+            {
+                <p class="muted">Nothing to pay. 🎉</p>
+            }
+            @foreach (var r in incoming)
+            {
+                // You can only pay from a wallet in the request's currency.
+                var payable = _wallets.FirstOrDefault(w => w.Currency == r.Currency);
+                <div class="request-row">
+                    <div class="grow">
+                        <strong>@r.CounterpartyName</strong> asks for <strong>@Money.Format(r.Amount, r.Currency)</strong>
+                        @if (r.Note is not null)
+                        {
+                            <div class="note">“@r.Note”</div>
+                        }
+                        <div class="muted small">@r.CreatedAtUtc.ToLocalTime().ToString("d MMM, HH:mm")</div>
+                    </div>
+                    <div class="row">
+                        @if (payable is null)
+                        {
+                            <span class="muted small">Open a @r.Currency wallet to pay</span>
+                        }
+                        else
+                        {
+                            <button class="btn btn-primary" disabled="@_busy" @onclick="() => PayAsync(r, payable)">Pay</button>
+                        }
+                        <button class="btn btn-ghost" disabled="@_busy" @onclick="() => DeclineAsync(r)">Decline</button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    @* ---------- Full list ---------- *@
+    <div class="card">
+        <h2>All requests</h2>
+        @if (_requests.Count == 0)
+        {
+            <p class="muted">No requests yet.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Date</th><th>Who</th><th>Note</th><th>Status</th><th class="num">Amount</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var r in _requests)
+                    {
+                        var outgoing = r.Direction == "Outgoing";
+                        <tr>
+                            <td>@r.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</td>
+                            <td>@(outgoing ? $"You asked {r.CounterpartyName}" : $"{r.CounterpartyName} asked you")</td>
+                            <td class="muted">@r.Note</td>
+                            <td><span class="pill @StatusClass(r.Status)">@r.Status</span></td>
+                            <td class="num">@Money.Format(r.Amount, r.Currency)</td>
+                            <td class="num">
+                                @if (outgoing && r.Status == "Pending")
+                                {
+                                    <button class="btn btn-ghost" disabled="@_busy" @onclick="() => CancelAsync(r)">Cancel</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@code {
+    private List<WalletResponse>? _wallets;
+    private List<PaymentRequestResponse>? _requests;
+    private string _payerEmail = "";
+    private Guid _toWalletId;
+    private decimal _amount;
+    private string? _note;
+    private bool _busy;
+    private string? _message;
+    private bool _messageIsError;
+
+    // One Idempotency-Key per request we pay. If "Pay" is clicked twice (or the network
+    // retries), the same key is sent and the API pays only once.
+    private readonly Dictionary<Guid, string> _payKeys = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+        await RunAsync(async () =>
+        {
+            _wallets = await Api.GetWalletsAsync();
+            _toWalletId = _wallets.FirstOrDefault()?.Id ?? Guid.Empty;
+            await ReloadAsync();
+            return null;
+        });
+    }
+
+    private async Task ReloadAsync() => _requests = await Api.GetPaymentRequestsAsync();
+
+    private Task CreateAsync() => RunAsync(async () =>
+    {
+        var created = await Api.CreatePaymentRequestAsync(_payerEmail, _toWalletId, _amount, _note);
+        _payerEmail = ""; _amount = 0; _note = null;
+        await ReloadAsync();
+        return $"Request sent to {created.CounterpartyName}.";
+    });
+
+    private Task PayAsync(PaymentRequestResponse request, WalletResponse from) => RunAsync(async () =>
+    {
+        if (!_payKeys.TryGetValue(request.Id, out var key))
+            _payKeys[request.Id] = key = Guid.NewGuid().ToString();
+
+        await Api.PayRequestAsync(request.Id, from.Id, key);
+        _wallets = await Api.GetWalletsAsync(); // balances changed
+        await ReloadAsync();
+        return $"Paid {Money.Format(request.Amount, request.Currency)} to {request.CounterpartyName}.";
+    });
+
+    private Task DeclineAsync(PaymentRequestResponse request) => RunAsync(async () =>
+    {
+        await Api.DeclineRequestAsync(request.Id);
+        await ReloadAsync();
+        return "Request declined.";
+    });
+
+    private Task CancelAsync(PaymentRequestResponse request) => RunAsync(async () =>
+    {
+        await Api.CancelRequestAsync(request.Id);
+        await ReloadAsync();
+        return "Request cancelled.";
+    });
+
+    /// <summary>Runs an action, shows its message (or the error) and disables buttons while it runs.</summary>
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        _busy = true;
+        try
+        {
+            var message = await action();
+            if (message is not null) { _message = message; _messageIsError = false; }
+        }
+        catch (ApiException ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Paid" => "pill-in",
+        "Pending" => "pill-pending",
+        _ => "pill-out"
+    };
+}

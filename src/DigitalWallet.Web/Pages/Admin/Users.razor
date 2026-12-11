@@ -1,0 +1,89 @@
+@page "/admin/users"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Users · Admin</PageTitle>
+
+<AdminNav />
+
+@if (_error is not null)
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<div class="card filters">
+    <input class="input grow" placeholder="Search by name or email…" @bind="_search" @bind:event="oninput" @bind:after="() => LoadAsync(1)" />
+</div>
+
+<div class="card">
+    @if (_result is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (_result.Items.Count == 0)
+    {
+        <p class="muted">No users found.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th class="num">Wallets</th><th class="num">Transactions</th><th>Joined</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var u in _result.Items)
+                {
+                    <tr>
+                        <td><strong>@u.FullName</strong> @if (u.Role == "Admin") { <span class="pill pill-pending">Admin</span> }</td>
+                        <td class="muted">@u.Email</td>
+                        <td>
+                            @if (u.IsSuspended) { <span class="pill pill-out">Suspended</span> }
+                            else { <span class="pill pill-in">Active</span> }
+                        </td>
+                        <td class="num">@u.WalletCount</td>
+                        <td class="num">@u.TransactionCount</td>
+                        <td>@u.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</td>
+                        <td class="num"><a class="btn btn-ghost" href="@($"admin/users/{u.Id}")">View</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="pager">
+            <button class="btn btn-light" disabled="@(_page <= 1)" @onclick="() => LoadAsync(_page - 1)">Previous</button>
+            <span class="muted small">Page @_page of @TotalPages · @_result.TotalCount users</span>
+            <button class="btn btn-light" disabled="@(_page >= TotalPages)" @onclick="() => LoadAsync(_page + 1)">Next</button>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 20;
+    private PagedResult<AdminUserResponse>? _result;
+    private string _search = "";
+    private int _page = 1;
+    private int _version;
+    private string? _error;
+
+    private int TotalPages => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
+
+    protected override Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) { Navigation.NavigateTo(""); return Task.CompletedTask; }
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        var version = ++_version;
+        try
+        {
+            var result = await Api.AdminUsersAsync(_search, page, PageSize);
+            if (version != _version) return;
+            _result = result; _page = page; _error = null;
+        }
+        catch (ApiException ex)
+        {
+            if (version == _version) _error = ex.Message;
+        }
+    }
+}

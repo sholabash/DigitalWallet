@@ -67,4 +67,27 @@ public sealed class WalletsController(WalletService wallets) : ControllerBase
         var transaction = await wallets.TopUpAsync(id, request, idempotencyKey, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, transaction);
     }
+
+    // ---------------- Wallet controls ----------------
+
+    /// <summary>Freeze: nothing can leave this wallet until it is unfrozen. Money can still come in.</summary>
+    [HttpPost("{id:guid}/freeze")]
+    public Task<WalletResponse> Freeze(Guid id, CancellationToken cancellationToken) =>
+        wallets.SetFrozenAsync(id, frozen: true, cancellationToken);
+
+    [HttpPost("{id:guid}/unfreeze")]
+    public Task<WalletResponse> Unfreeze(Guid id, CancellationToken cancellationToken) =>
+        wallets.SetFrozenAsync(id, frozen: false, cancellationToken);
+
+    /// <summary>Set the daily sending limit, or send { "dailyLimit": null } to remove it.</summary>
+    [HttpPut("{id:guid}/daily-limit")]
+    public Task<WalletResponse> SetDailyLimit(Guid id, SetDailyLimitRequest request, CancellationToken cancellationToken) =>
+        wallets.SetDailyLimitAsync(id, request.DailyLimit, cancellationToken);
+
+    // ---------------- Insights ----------------
+
+    /// <summary>Money in vs out per month for the last N months (1-12), plus today's sending.</summary>
+    [HttpGet("{id:guid}/insights")]
+    public Task<InsightsResponse> Insights(Guid id, CancellationToken cancellationToken, [FromQuery] int months = 6) =>
+        wallets.GetInsightsAsync(id, months, cancellationToken);
 }

@@ -71,3 +71,55 @@ public sealed class ExchangeRequest
     [Range(0.01, 1_000_000)]
     public decimal Amount { get; init; }
 }
+
+/// <summary>Set (or remove with null) a wallet's daily sending limit.</summary>
+public sealed class SetDailyLimitRequest
+{
+    [Range(0.01, 1_000_000)]
+    public decimal? DailyLimit { get; init; }
+}
+
+/// <summary>Ask someone (by email) to pay money into one of my wallets.</summary>
+public sealed class CreatePaymentRequestRequest
+{
+    [Required, EmailAddress]
+    public string PayerEmail { get; init; } = string.Empty;
+
+    [Required]
+    public Guid ToWalletId { get; init; }
+
+    [Range(0.01, 1_000_000)]
+    public decimal Amount { get; init; }
+
+    [StringLength(140)]
+    public string? Note { get; init; }
+}
+
+/// <summary>Pay an incoming request from one of my wallets.</summary>
+public sealed class PayRequestRequest
+{
+    [Required]
+    public Guid FromWalletId { get; init; }
+}
+
+public sealed class CreateScheduledTransferRequest
+{
+    [Required]
+    public Guid FromWalletId { get; init; }
+
+    [Required]
+    public Guid ToWalletId { get; init; }
+
+    [Range(0.01, 1_000_000)]
+    public decimal Amount { get; init; }
+
+    /// <summary>"Weekly" or "Monthly".</summary>
+    [Required]
+    public string Frequency { get; init; } = "Monthly";
+
+    /// <summary>Date of the first payment (UTC). Empty = today.</summary>
+    public DateOnly? FirstRunDate { get; init; }
+
+    [StringLength(140)]
+    public string? Note { get; init; }
+}

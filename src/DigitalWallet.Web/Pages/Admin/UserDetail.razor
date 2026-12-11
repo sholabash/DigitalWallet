@@ -1,0 +1,139 @@
+@* One customer: profile, wallets (with freeze controls) and their latest transactions. *@
+@page "/admin/users/{UserId:guid}"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>User · Admin</PageTitle>
+
+<AdminNav />
+<a class="back" href="admin/users">← All users</a>
+
+@if (_message is not null)
+{
+    <div class="alert @(_messageIsError ? "alert-error" : "alert-success")">@_message</div>
+}
+
+@if (_detail is null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    var user = _detail.User;
+    <div class="page-head">
+        <div>
+            <h1>@user.FullName</h1>
+            <p class="muted">@user.Email · joined @user.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy") · @user.TransactionCount transactions</p>
+            @if (user.IsSuspended) { <span class="pill pill-out">Suspended</span> }
+            @if (user.Role == "Admin") { <span class="pill pill-pending">Admin</span> }
+        </div>
+    </div>
+
+    @* Every action needs a reason: it is stored in the audit log with your name. *@
+    <div class="card reason-card">
+        <label for="reason"><strong>Reason for action</strong> <span class="muted small">(required, saved in the audit log)</span></label>
+        <input id="reason" class="input" maxlength="300" placeholder="e.g. Customer reported stolen phone" @bind="_reason" @bind:event="oninput" />
+        @if (user.Role != "Admin")
+        {
+            <div class="row">
+                @if (user.IsSuspended)
+                {
+                    <button class="btn btn-primary" disabled="@(!CanAct)" @onclick="() => SetSuspendedAsync(false)">Reactivate account</button>
+                }
+                else
+                {
+                    <button class="btn btn-danger" disabled="@(!CanAct)" @onclick="() => SetSuspendedAsync(true)">Suspend account</button>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="card">
+        <h2>Wallets</h2>
+        <table class="table">
+            <thead><tr><th>Currency</th><th class="num">Balance</th><th>Daily limit</th><th>Status</th><th>Opened</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var w in _detail.Wallets)
+                {
+                    <tr>
+                        <td><span class="badge">@w.Currency</span></td>
+                        <td class="num"><strong>@Money.Format(w.Balance, w.Currency)</strong></td>
+                        <td>@(w.DailyLimit is { } l ? Money.Format(l, w.Currency) : "—")</td>
+                        <td>@if (w.IsFrozen) { <span class="pill pill-frozen">❄ Frozen</span> } else { <span class="pill pill-in">Active</span> }</td>
+                        <td>@w.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</td>
+                        <td class="num">
+                            <button class="btn btn-light" disabled="@(!CanAct)" @onclick="() => SetFrozenAsync(w, !w.IsFrozen)">
+                                @(w.IsFrozen ? "Unfreeze" : "Freeze")
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <div class="card-head">
+            <h2>Latest transactions</h2>
+            <span class="muted small">20 most recent</span>
+        </div>
+        <AdminTransactionTable Items="_detail.RecentTransactions" />
+    </div>
+}
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private AdminUserDetailResponse? _detail;
+    private string _reason = "";
+    private bool _busy;
+    private string? _message;
+    private bool _messageIsError;
+
+    // Buttons stay disabled until a reason of at least 3 characters is typed (the API checks too).
+    private bool CanAct => !_busy && _reason.Trim().Length >= 3;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) { Navigation.NavigateTo(""); return; }
+        await RunAsync(async () => { await ReloadAsync(); return null; });
+    }
+
+    private async Task ReloadAsync() => _detail = await Api.AdminUserAsync(UserId);
+
+    private Task SetFrozenAsync(AdminWalletResponse wallet, bool frozen) => RunAsync(async () =>
+    {
+        await Api.AdminSetWalletFrozenAsync(wallet.Id, frozen, _reason);
+        await ReloadAsync();
+        _reason = "";
+        return frozen ? $"{wallet.Currency} wallet frozen." : $"{wallet.Currency} wallet unfrozen.";
+    });
+
+    private Task SetSuspendedAsync(bool suspended) => RunAsync(async () =>
+    {
+        await Api.AdminSetUserSuspendedAsync(UserId, suspended, _reason);
+        await ReloadAsync();
+        _reason = "";
+        return suspended ? "Account suspended. The user is logged out on their next request." : "Account reactivated.";
+    });
+
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        _busy = true;
+        try
+        {
+            var message = await action();
+            if (message is not null) { _message = message; _messageIsError = false; }
+        }
+        catch (ApiException ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

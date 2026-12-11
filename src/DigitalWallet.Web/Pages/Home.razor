@@ -34,7 +34,14 @@ else
             <div class="card wallet-card">
                 <div class="wallet-top">
                     <span class="badge">@wallet.Currency</span>
-                    <span class="muted small">@Money.Name(wallet.Currency)</span>
+                    @if (wallet.IsFrozen)
+                    {
+                        <span class="pill pill-frozen">❄ Frozen</span>
+                    }
+                    else
+                    {
+                        <span class="muted small">@Money.Name(wallet.Currency)</span>
+                    }
                 </div>
                 <div class="wallet-balance">@Money.Format(wallet.Balance, wallet.Currency)</div>
                 <div class="wallet-actions">

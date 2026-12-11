@@ -92,6 +92,94 @@ public sealed class WalletService(
             cancellationToken);
     }
 
+    // ------------------------------------------------------------------
+    // Wallet controls: freeze and daily limit
+    // ------------------------------------------------------------------
+
+    public async Task<WalletResponse> SetFrozenAsync(Guid walletId, bool frozen, CancellationToken cancellationToken)
+    {
+        var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+
+        if (frozen) wallet.Freeze();
+        else wallet.Unfreeze();
+
+        await unitOfWork.CommitAsync(cancellationToken);
+        return wallet.ToResponse();
+    }
+
+    public async Task<WalletResponse> SetDailyLimitAsync(Guid walletId, decimal? dailyLimit, CancellationToken cancellationToken)
+    {
+        var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+        wallet.SetDailyLimit(dailyLimit);
+        await unitOfWork.CommitAsync(cancellationToken);
+        return wallet.ToResponse();
+    }
+
+    // ------------------------------------------------------------------
+    // Spending insights
+    // ------------------------------------------------------------------
+
+    /// <summary>Money in vs out for each of the last <paramref name="months"/> months (empty months included as 0).</summary>
+    public async Task<InsightsResponse> GetInsightsAsync(Guid walletId, int months, CancellationToken cancellationToken)
+    {
+        var wallet = await GetOwnedWalletAsync(walletId, cancellationToken);
+
+        months = Math.Clamp(months, 1, 12);
+        var now = time.GetUtcNow().UtcDateTime;
+        var firstMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-(months - 1));
+
+        var flows = await wallets.GetMonthlyFlowsAsync(walletId, firstMonth, cancellationToken);
+
+        // The database only returns months that HAVE activity; fill the gaps with zeros
+        // so the chart always shows every month.
+        var allMonths = Enumerable.Range(0, months)
+            .Select(i => firstMonth.AddMonths(i))
+            .Select(m => flows.FirstOrDefault(f => f.Year == m.Year && f.Month == m.Month)
+                         ?? new MonthlyFlowResponse(m.Year, m.Month, 0m, 0m))
+            .ToList();
+
+        var sentToday = await wallets.GetSentSinceAsync(walletId, now.Date, cancellationToken);
+        return new InsightsResponse(wallet.Currency, allMonths, sentToday, wallet.DailyLimit);
+    }
+
+    // ------------------------------------------------------------------
+    // Activity: all my wallets, with filters
+    // ------------------------------------------------------------------
+
+    public Task<PagedResult<ActivityItemResponse>> GetActivityAsync(
+        Guid? walletId, string? transactionType, string? direction, DateOnly? from, DateOnly? to, string? search,
+        int page, int pageSize, CancellationToken cancellationToken)
+    {
+        TransactionType? type = null;
+        if (!string.IsNullOrWhiteSpace(transactionType))
+        {
+            type = Enum.TryParse<TransactionType>(transactionType, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+                ? parsed
+                : throw new DomainException("Type must be TopUp, Transfer or Exchange.");
+        }
+
+        EntryType? entryType = direction?.ToLowerInvariant() switch
+        {
+            null or "" => null,
+            "in" => EntryType.Credit,
+            "out" => EntryType.Debit,
+            _ => throw new DomainException("Direction must be In or Out.")
+        };
+
+        var filter = new ActivityFilter(
+            currentUser.UserId,
+            walletId,
+            type,
+            entryType,
+            from?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+            to?.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), // "to" date is inclusive
+            string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+            Math.Max(page, 1),
+            Math.Clamp(pageSize, 1, MaxPageSize));
+
+        return wallets.GetActivityAsync(filter, cancellationToken);
+    }
+
     /// <summary>
     /// Finds the wallet to pay, by the recipient's email and the currency being sent.
     /// Only a shortened name is returned ("Bola O."), so the lookup can't be used to

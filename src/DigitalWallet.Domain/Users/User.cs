@@ -14,6 +14,12 @@ public sealed class User
     public string PasswordHash { get; private set; } = string.Empty;
     public DateTime CreatedAtUtc { get; private set; }
 
+    /// <summary>Customer (default) or Admin. Admins can see everyone's data in the admin area.</summary>
+    public UserRole Role { get; private set; } = UserRole.Customer;
+
+    /// <summary>A suspended user can't log in, and their existing token stops working.</summary>
+    public bool IsSuspended { get; private set; }
+
     private User() { } // for EF Core
 
     public static User Register(string email, string fullName, string passwordHash, DateTime nowUtc)
@@ -33,6 +39,22 @@ public sealed class User
             CreatedAtUtc = nowUtc
         };
     }
+
+    public bool IsAdmin => Role == UserRole.Admin;
+
+    /// <summary>Only done at start-up from the "Admin:Emails" setting - there is no API for it.</summary>
+    public void PromoteToAdmin() => Role = UserRole.Admin;
+
+    public void Suspend()
+    {
+        // Safety net: an admin locking out another admin (or themselves) is never what you want.
+        if (IsAdmin)
+            throw new DomainException("Admin accounts cannot be suspended.");
+
+        IsSuspended = true;
+    }
+
+    public void Reactivate() => IsSuspended = false;
 
     /// <summary>
     /// Emails are stored lower-case and trimmed, so "Ade@Mail.com " and "ade@mail.com"

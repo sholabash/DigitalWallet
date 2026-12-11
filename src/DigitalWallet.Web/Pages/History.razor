@@ -18,6 +18,10 @@ else
     <div class="page-head">
         <div>
             <span class="badge">@_wallet.Currency</span>
+            @if (_wallet.IsFrozen)
+            {
+                <span class="pill pill-frozen">❄ Frozen</span>
+            }
             <h1 class="balance-big">@Money.Format(_wallet.Balance, _wallet.Currency)</h1>
             <p class="muted">@Money.Name(_wallet.Currency) wallet · opened @_wallet.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")</p>
         </div>
@@ -27,6 +31,89 @@ else
             </button>
             <a class="btn btn-light" href="@($"wallets/{WalletId}/top-up")">Top up</a>
             <a class="btn btn-primary" href="@($"send?from={WalletId}")">Send</a>
+        </div>
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="alert @(_messageIsError ? "alert-error" : "alert-success")">@_message</div>
+    }
+
+    <div class="split">
+        @* ---------- Spending insights: money in vs out per month ---------- *@
+        <div class="card">
+            <div class="card-head">
+                <h2>Insights</h2>
+                <span class="muted small">Last 6 months</span>
+            </div>
+
+            @if (_insights is null)
+            {
+                <p class="muted">Loading…</p>
+            }
+            else
+            {
+                <div class="chart">
+                    @foreach (var month in _insights.Months)
+                    {
+                        <div class="chart-col" title="@($"In {Money.Format(month.MoneyIn, _wallet.Currency)} · Out {Money.Format(month.MoneyOut, _wallet.Currency)}")">
+                            <div class="chart-bars">
+                                @* Bar heights are a % of the biggest value, so the tallest bar fills the chart. *@
+                                <div class="bar bar-in" style="height:@Percent(month.MoneyIn)%"></div>
+                                <div class="bar bar-out" style="height:@Percent(month.MoneyOut)%"></div>
+                            </div>
+                            <span class="chart-label">@(new DateTime(month.Year, month.Month, 1).ToString("MMM"))</span>
+                        </div>
+                    }
+                </div>
+                <div class="legend">
+                    <span><i class="dot dot-in"></i> In @Money.Format(_insights.Months.Sum(m => m.MoneyIn), _wallet.Currency)</span>
+                    <span><i class="dot dot-out"></i> Out @Money.Format(_insights.Months.Sum(m => m.MoneyOut), _wallet.Currency)</span>
+                </div>
+            }
+        </div>
+
+        @* ---------- Controls: freeze + daily limit ---------- *@
+        <div class="card">
+            <h2>Controls</h2>
+
+            <div class="control-row">
+                <div>
+                    <strong>Freeze wallet</strong>
+                    <p class="muted small">Blocks all money going out. You can still receive.</p>
+                </div>
+                <button class="btn @(_wallet.IsFrozen ? "btn-primary" : "btn-light")" disabled="@_saving" @onclick="ToggleFreezeAsync">
+                    @(_wallet.IsFrozen ? "Unfreeze" : "❄ Freeze")
+                </button>
+            </div>
+
+            <div class="control-row control-col">
+                <div>
+                    <strong>Daily sending limit</strong>
+                    <p class="muted small">
+                        @if (_wallet.DailyLimit is { } limit)
+                        {
+                            @($"Sent today: {Money.Format(_insights?.SentToday ?? 0, _wallet.Currency)} of {Money.Format(limit, _wallet.Currency)}")
+                        }
+                        else
+                        {
+                            @("No limit set.")
+                        }
+                    </p>
+                    @if (_wallet.DailyLimit is { } l && l > 0)
+                    {
+                        <div class="meter"><div class="meter-fill" style="width:@(Math.Min(100, (int)((_insights?.SentToday ?? 0) / l * 100)))%"></div></div>
+                    }
+                </div>
+                <div class="row">
+                    <input class="input" type="number" min="0.01" step="0.01" placeholder="e.g. 500" @bind="_limitInput" />
+                    <button class="btn btn-light" disabled="@_saving" @onclick="() => SaveLimitAsync(_limitInput)">Save</button>
+                    @if (_wallet.DailyLimit is not null)
+                    {
+                        <button class="btn btn-ghost" disabled="@_saving" @onclick="() => SaveLimitAsync(null)">Remove</button>
+                    }
+                </div>
+            </div>
         </div>
     </div>
 
@@ -85,6 +172,55 @@ else
     private int _page = 1;
     private string? _error;
     private bool _downloading;
+    private InsightsResponse? _insights;
+    private decimal? _limitInput;
+    private bool _saving;
+    private string? _message;
+    private bool _messageIsError;
+
+    /// <summary>Value as a % of the biggest monthly figure (0-100) for the bar height.</summary>
+    private int Percent(decimal value)
+    {
+        var max = _insights?.Months.Max(m => Math.Max(m.MoneyIn, m.MoneyOut)) ?? 0;
+        return max == 0 ? 0 : (int)Math.Round(value / max * 100);
+    }
+
+    private async Task ToggleFreezeAsync()
+    {
+        if (_wallet is null) return;
+        await SaveAsync(async () =>
+        {
+            _wallet = await Api.SetFrozenAsync(WalletId, !_wallet.IsFrozen);
+            return _wallet.IsFrozen ? "Wallet frozen. No money can leave it." : "Wallet unfrozen.";
+        });
+    }
+
+    private Task SaveLimitAsync(decimal? limit) => SaveAsync(async () =>
+    {
+        _wallet = await Api.SetDailyLimitAsync(WalletId, limit);
+        _limitInput = _wallet.DailyLimit;
+        return limit is null ? "Daily limit removed." : "Daily limit saved.";
+    });
+
+    /// <summary>Runs a save, shows its message, and disables the buttons meanwhile.</summary>
+    private async Task SaveAsync(Func<Task<string>> action)
+    {
+        _saving = true;
+        try
+        {
+            _message = await action();
+            _messageIsError = false;
+        }
+        catch (ApiException ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
 
     private int TotalPages => _history is null ? 1 : Math.Max(1, (int)Math.Ceiling(_history.TotalCount / (double)PageSize));
 
@@ -95,7 +231,9 @@ else
         try
         {
             _wallet = await Api.GetWalletAsync(WalletId);
+            _limitInput = _wallet.DailyLimit;
             await GoToAsync(1);
+            _insights = await Api.GetInsightsAsync(WalletId, 6);
         }
         catch (ApiException ex)
         {

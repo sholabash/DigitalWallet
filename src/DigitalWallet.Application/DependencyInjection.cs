@@ -13,6 +13,10 @@ public static class DependencyInjection
         services.AddScoped<WalletService>();
         services.AddScoped<TransferService>();
         services.AddScoped<ExchangeService>();
+        services.AddScoped<PaymentRequestService>();
+        services.AddScoped<ScheduledTransferService>();
+        services.AddScoped<AdminService>();
+        services.AddScoped<AdminBootstrapper>();
         return services;
     }
 }

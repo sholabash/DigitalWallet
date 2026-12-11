@@ -17,6 +17,13 @@
                 <NavLink class="topnav-link" href="" Match="NavLinkMatch.All">Wallets</NavLink>
                 <NavLink class="topnav-link" href="send">Send money</NavLink>
                 <NavLink class="topnav-link" href="exchange">Exchange</NavLink>
+                <NavLink class="topnav-link" href="requests">Requests</NavLink>
+                <NavLink class="topnav-link" href="scheduled">Scheduled</NavLink>
+                <NavLink class="topnav-link" href="activity">Activity</NavLink>
+                @if (Auth.IsAdmin)
+                {
+                    <NavLink class="topnav-link topnav-admin" href="admin">Admin</NavLink>
+                }
             </nav>
             <div class="user">
                 <span class="avatar">@Initials</span>

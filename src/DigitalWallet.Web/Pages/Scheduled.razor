@@ -1,0 +1,203 @@
+@* Scheduled transfers: "send Bola €50 every month". The API runs them automatically. *@
+@page "/scheduled"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Scheduled · DigitalWallet</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Scheduled transfers</h1>
+        <p class="muted">Pay rent, savings or family support automatically every week or month.</p>
+    </div>
+</div>
+
+@if (_message is not null)
+{
+    <div class="alert @(_messageIsError ? "alert-error" : "alert-success")">@_message</div>
+}
+
+@if (_wallets is null || _schedules is null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="split">
+        <div class="card">
+            <h2>New schedule</h2>
+            @if (_wallets.Count == 0)
+            {
+                <p class="muted">Open a wallet first.</p>
+            }
+            else
+            {
+                <div class="field">
+                    <label>From</label>
+                    <select class="input" @bind="_fromWalletId" @bind:after="ResetRecipient">
+                        @foreach (var w in _wallets)
+                        {
+                            <option value="@w.Id">@w.Currency · @Money.Format(w.Balance, w.Currency)</option>
+                        }
+                    </select>
+                </div>
+
+                @* Step 1: find the recipient's wallet by email (same lookup as "Send money"). *@
+                <div class="field">
+                    <label>To (their email)</label>
+                    <div class="input-with-action">
+                        <input class="input" type="email" placeholder="friend@example.com" @bind="_email" @bind:after="ResetRecipient" />
+                        <button class="btn btn-light input-action" disabled="@_busy" @onclick="FindAsync">Find</button>
+                    </div>
+                    @if (_recipient is not null)
+                    {
+                        <p class="amount-in small">✓ @_recipient.DisplayName · @_recipient.Currency wallet</p>
+                    }
+                </div>
+
+                <div class="field">
+                    <label>Amount</label>
+                    <input class="input" type="number" min="0.01" step="0.01" @bind="_amount" />
+                </div>
+
+                <div class="field">
+                    <label>How often</label>
+                    <div class="segmented">
+                        <button class="@(_frequency == "Weekly" ? "active" : "")" @onclick='() => _frequency = "Weekly"'>Weekly</button>
+                        <button class="@(_frequency == "Monthly" ? "active" : "")" @onclick='() => _frequency = "Monthly"'>Monthly</button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>First payment</label>
+                    <input class="input" type="date" @bind="_firstRun" />
+                </div>
+
+                <div class="field">
+                    <label>Note (optional)</label>
+                    <input class="input" maxlength="140" placeholder="Rent" @bind="_note" />
+                </div>
+
+                <button class="btn btn-primary btn-block" disabled="@(_busy || _recipient is null)" @onclick="CreateAsync">
+                    Create schedule
+                </button>
+            }
+        </div>
+
+        <div class="card">
+            <h2>Your schedules</h2>
+            @if (_schedules.Count == 0)
+            {
+                <p class="muted">No scheduled transfers yet.</p>
+            }
+            @foreach (var s in _schedules)
+            {
+                <div class="request-row @(s.IsActive ? "" : "inactive")">
+                    <div class="grow">
+                        <strong>@Money.Format(s.Amount, s.Currency)</strong> to <strong>@s.RecipientName</strong>
+                        <span class="pill pill-pending">@s.Frequency</span>
+                        @if (s.Note is not null)
+                        {
+                            <div class="note">“@s.Note”</div>
+                        }
+                        <div class="muted small">
+                            @if (s.IsActive)
+                            {
+                                @($"Next: {s.NextRunUtc.ToLocalTime():ddd d MMM yyyy}")
+                            }
+                            else
+                            {
+                                @("Cancelled")
+                            }
+                            @if (s.LastRunUtc is { } last)
+                            {
+                                @($" · Last run {last.ToLocalTime():d MMM}: {s.LastResult}")
+                            }
+                        </div>
+                    </div>
+                    @if (s.IsActive)
+                    {
+                        <button class="btn btn-ghost" disabled="@_busy" @onclick="() => CancelAsync(s)">Cancel</button>
+                    }
+                </div>
+            }
+            <p class="fine-print">Payments run automatically at 00:00 UTC on the scheduled day (01:00 in Lagos).
+                If there isn't enough money, that payment is skipped and shown here.</p>
+        </div>
+    </div>
+}
+
+@code {
+    private List<WalletResponse>? _wallets;
+    private List<ScheduledTransferResponse>? _schedules;
+    private Guid _fromWalletId;
+    private string _email = "";
+    private RecipientResponse? _recipient;
+    private decimal _amount;
+    private string _frequency = "Monthly";
+    private DateOnly _firstRun = DateOnly.FromDateTime(DateTime.UtcNow);
+    private string? _note;
+    private bool _busy;
+    private string? _message;
+    private bool _messageIsError;
+
+    private WalletResponse? FromWallet => _wallets?.FirstOrDefault(w => w.Id == _fromWalletId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+        await RunAsync(async () =>
+        {
+            _wallets = await Api.GetWalletsAsync();
+            _fromWalletId = _wallets.FirstOrDefault()?.Id ?? Guid.Empty;
+            _schedules = await Api.GetScheduledTransfersAsync();
+            return null;
+        });
+    }
+
+    // Changing the email or the source wallet means the recipient must be found again.
+    private void ResetRecipient() => _recipient = null;
+
+    private Task FindAsync() => RunAsync(async () =>
+    {
+        if (FromWallet is null) return null;
+        _recipient = await Api.FindRecipientAsync(_email, FromWallet.Currency);
+        return null;
+    });
+
+    private Task CreateAsync() => RunAsync(async () =>
+    {
+        if (_recipient is null) return null;
+        await Api.CreateScheduledTransferAsync(_fromWalletId, _recipient.WalletId, _amount, _frequency, _firstRun, _note);
+        _schedules = await Api.GetScheduledTransfersAsync();
+        _email = ""; _recipient = null; _amount = 0; _note = null;
+        return "Schedule created.";
+    });
+
+    private Task CancelAsync(ScheduledTransferResponse schedule) => RunAsync(async () =>
+    {
+        await Api.CancelScheduledTransferAsync(schedule.Id);
+        _schedules = await Api.GetScheduledTransfersAsync();
+        return "Schedule cancelled. Future payments won't be sent.";
+    });
+
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        _busy = true;
+        try
+        {
+            var message = await action();
+            if (message is not null) { _message = message; _messageIsError = false; }
+        }
+        catch (ApiException ex)
+        {
+            _message = ex.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

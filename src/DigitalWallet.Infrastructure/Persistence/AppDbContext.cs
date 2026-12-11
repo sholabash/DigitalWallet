@@ -1,3 +1,6 @@
+using DigitalWallet.Domain.Admin;
+using DigitalWallet.Domain.Requests;
+using DigitalWallet.Domain.Scheduling;
 using DigitalWallet.Domain.Users;
 using DigitalWallet.Domain.Wallets;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +14,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Wallet> Wallets => Set<Wallet>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<WalletTransaction> Transactions => Set<WalletTransaction>();
+    public DbSet<PaymentRequest> PaymentRequests => Set<PaymentRequest>();
+    public DbSet<ScheduledTransfer> ScheduledTransfers => Set<ScheduledTransfer>();
+    public DbSet<AdminAuditEntry> AdminAuditLog => Set<AdminAuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

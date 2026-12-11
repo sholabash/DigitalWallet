@@ -33,6 +33,7 @@ public sealed class JwtTokenService(JwtOptions options, TimeProvider time) : ITo
             {
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),    // the user ID
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
+                new Claim(AuthPolicies.RoleClaim, user.Role.ToString()),          // "Customer" or "Admin"
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()) // unique token ID
             }),
             SigningCredentials = new SigningCredentials(

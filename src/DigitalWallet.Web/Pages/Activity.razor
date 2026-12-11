@@ -1,0 +1,163 @@
+@* Every money movement across ALL wallets, with filters. *@
+@page "/activity"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Activity · DigitalWallet</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Activity</h1>
+        <p class="muted">All your transactions in one place. Filter to find exactly what you need.</p>
+    </div>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<div class="card filters">
+    @* Every filter re-runs the search (from page 1) as soon as it changes - @bind:after. *@
+    <select class="input" @bind="_walletId" @bind:after="SearchAsync">
+        <option value="">All wallets</option>
+        @foreach (var w in _wallets)
+        {
+            <option value="@w.Id">@w.Currency wallet</option>
+        }
+    </select>
+    <select class="input" @bind="_type" @bind:after="SearchAsync">
+        <option value="">All types</option>
+        <option value="TopUp">Top-ups</option>
+        <option value="Transfer">Transfers</option>
+        <option value="Exchange">Exchanges</option>
+    </select>
+    <select class="input" @bind="_direction" @bind:after="SearchAsync">
+        <option value="">In &amp; out</option>
+        <option value="In">Money in</option>
+        <option value="Out">Money out</option>
+    </select>
+    <input class="input" type="date" title="From" @bind="_from" @bind:after="SearchAsync" />
+    <input class="input" type="date" title="To" @bind="_to" @bind:after="SearchAsync" />
+    <input class="input grow" placeholder="Search notes…" @bind="_search" @bind:event="oninput" @bind:after="SearchAsync" />
+    <button class="btn btn-ghost" @onclick="ClearAsync">Clear</button>
+</div>
+
+<div class="card">
+    @if (_result is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (_result.Items.Count == 0)
+    {
+        <p class="muted">No transactions match these filters.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr><th>Date</th><th>Wallet</th><th>Details</th><th class="num">Amount</th><th class="num">Balance after</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _result.Items)
+                {
+                    var isIn = item.Direction == "In";
+                    <tr>
+                        <td>@item.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm")</td>
+                        <td><span class="badge">@item.Currency</span></td>
+                        <td>
+                            <div class="details">@Describe(item)</div>
+                            @if (!string.IsNullOrWhiteSpace(item.Note))
+                            {
+                                <div class="note">“@item.Note”</div>
+                            }
+                        </td>
+                        <td class="num @(isIn ? "amount-in" : "amount-out")">@(isIn ? "+" : "−")@Money.Format(item.Amount, item.Currency)</td>
+                        <td class="num">@Money.Format(item.BalanceAfter, item.Currency)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="pager">
+            <button class="btn btn-light" disabled="@(_page <= 1)" @onclick="() => LoadAsync(_page - 1)">Previous</button>
+            <span class="muted small">Page @_page of @TotalPages · @_result.TotalCount results</span>
+            <button class="btn btn-light" disabled="@(_page >= TotalPages)" @onclick="() => LoadAsync(_page + 1)">Next</button>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 15;
+
+    private List<WalletResponse> _wallets = [];
+    private PagedResult<ActivityItemResponse>? _result;
+    private int _page = 1;
+    private string? _error;
+
+    // Filter values ("" = not used).
+    private string _walletId = "";
+    private string _type = "";
+    private string _direction = "";
+    private DateOnly? _from;
+    private DateOnly? _to;
+    private string _search = "";
+
+    // Typing fast fires many searches; we only show the answer to the LATEST one.
+    private int _searchVersion;
+
+    private int TotalPages => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsLoggedIn) { Navigation.NavigateTo("login"); return; }
+        try
+        {
+            _wallets = await Api.GetWalletsAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        await LoadAsync(1);
+    }
+
+    private Task SearchAsync() => LoadAsync(1);
+
+    private Task ClearAsync()
+    {
+        _walletId = _type = _direction = _search = "";
+        _from = _to = null;
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        var version = ++_searchVersion;
+        try
+        {
+            var walletId = Guid.TryParse(_walletId, out var id) ? id : (Guid?)null;
+            var result = await Api.GetActivityAsync(walletId, _type, _direction, _from, _to, _search, page, PageSize);
+
+            if (version != _searchVersion) return; // a newer search started meanwhile - ignore this answer
+            _result = result;
+            _page = page;
+            _error = null;
+        }
+        catch (ApiException ex)
+        {
+            if (version == _searchVersion) _error = ex.Message;
+        }
+    }
+
+    private static string Describe(ActivityItemResponse item) => (item.TransactionType, item.Direction) switch
+    {
+        ("TopUp", _) => "Top-up",
+        ("Transfer", "In") => "Transfer received",
+        ("Transfer", _) => "Transfer sent",
+        ("Exchange", "In") => "Currency exchange (in)",
+        ("Exchange", _) => "Currency exchange (out)",
+        _ => item.TransactionType
+    };
+}

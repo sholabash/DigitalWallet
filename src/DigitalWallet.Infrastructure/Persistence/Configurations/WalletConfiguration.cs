@@ -20,6 +20,7 @@ internal sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 
         // numeric(18,2): exact decimal storage, 2 decimal places, like the Domain rule.
         builder.Property(w => w.Balance).HasPrecision(18, 2);
+        builder.Property(w => w.DailyLimit).HasPrecision(18, 2); // NULL = no limit
 
         // A uint row version is mapped by Npgsql to PostgreSQL's hidden "xmin" column,
         // which changes on every update. EF adds "WHERE xmin = <old value>" to each

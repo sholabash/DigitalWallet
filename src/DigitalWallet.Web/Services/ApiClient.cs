@@ -54,6 +54,95 @@ public sealed class ApiClient(HttpClient http, AuthState auth, NavigationManager
     public Task<TransactionResponse> ExchangeAsync(Guid fromWalletId, Guid toWalletId, decimal amount, string idempotencyKey) =>
         SendAsync<TransactionResponse>(HttpMethod.Post, "api/exchange", new { fromWalletId, toWalletId, amount }, idempotencyKey);
 
+    // ---------- Wallet controls + insights ----------
+    public Task<WalletResponse> SetFrozenAsync(Guid walletId, bool frozen) =>
+        SendAsync<WalletResponse>(HttpMethod.Post, $"api/wallets/{walletId}/{(frozen ? "freeze" : "unfreeze")}");
+
+    public Task<WalletResponse> SetDailyLimitAsync(Guid walletId, decimal? dailyLimit) =>
+        SendAsync<WalletResponse>(HttpMethod.Put, $"api/wallets/{walletId}/daily-limit", new { dailyLimit });
+
+    public Task<InsightsResponse> GetInsightsAsync(Guid walletId, int months) =>
+        SendAsync<InsightsResponse>(HttpMethod.Get, $"api/wallets/{walletId}/insights?months={months}");
+
+    // ---------- Activity (all wallets) ----------
+    public Task<PagedResult<ActivityItemResponse>> GetActivityAsync(
+        Guid? walletId, string? type, string? direction, DateOnly? from, DateOnly? to, string? search, int page, int pageSize)
+    {
+        // Only add the filters that are set: ?page=1&pageSize=20&type=Transfer...
+        var query = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+        if (walletId is { } w) query.Add($"walletId={w}");
+        if (!string.IsNullOrEmpty(type)) query.Add($"type={Uri.EscapeDataString(type)}");
+        if (!string.IsNullOrEmpty(direction)) query.Add($"direction={Uri.EscapeDataString(direction)}");
+        if (from is { } f) query.Add($"from={f:yyyy-MM-dd}");
+        if (to is { } t) query.Add($"to={t:yyyy-MM-dd}");
+        if (!string.IsNullOrWhiteSpace(search)) query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+
+        return SendAsync<PagedResult<ActivityItemResponse>>(HttpMethod.Get, "api/activity?" + string.Join("&", query));
+    }
+
+    // ---------- Payment requests ----------
+    public Task<List<PaymentRequestResponse>> GetPaymentRequestsAsync() =>
+        SendAsync<List<PaymentRequestResponse>>(HttpMethod.Get, "api/payment-requests");
+
+    public Task<PaymentRequestResponse> CreatePaymentRequestAsync(string payerEmail, Guid toWalletId, decimal amount, string? note) =>
+        SendAsync<PaymentRequestResponse>(HttpMethod.Post, "api/payment-requests", new { payerEmail, toWalletId, amount, note });
+
+    public Task<TransactionResponse> PayRequestAsync(Guid requestId, Guid fromWalletId, string idempotencyKey) =>
+        SendAsync<TransactionResponse>(HttpMethod.Post, $"api/payment-requests/{requestId}/pay", new { fromWalletId }, idempotencyKey);
+
+    public Task DeclineRequestAsync(Guid requestId) => SendNoContentAsync(HttpMethod.Post, $"api/payment-requests/{requestId}/decline");
+
+    public Task CancelRequestAsync(Guid requestId) => SendNoContentAsync(HttpMethod.Post, $"api/payment-requests/{requestId}/cancel");
+
+    // ---------- Scheduled transfers ----------
+    public Task<List<ScheduledTransferResponse>> GetScheduledTransfersAsync() =>
+        SendAsync<List<ScheduledTransferResponse>>(HttpMethod.Get, "api/scheduled-transfers");
+
+    public Task<ScheduledTransferResponse> CreateScheduledTransferAsync(
+        Guid fromWalletId, Guid toWalletId, decimal amount, string frequency, DateOnly? firstRunDate, string? note) =>
+        SendAsync<ScheduledTransferResponse>(HttpMethod.Post, "api/scheduled-transfers",
+            new { fromWalletId, toWalletId, amount, frequency, firstRunDate, note });
+
+    public Task CancelScheduledTransferAsync(Guid scheduleId) =>
+        SendNoContentAsync(HttpMethod.Delete, $"api/scheduled-transfers/{scheduleId}");
+
+    // ---------- Admin (the API returns 403 unless the token says role = Admin) ----------
+    public Task<AdminOverviewResponse> AdminOverviewAsync() =>
+        SendAsync<AdminOverviewResponse>(HttpMethod.Get, "api/admin/overview");
+
+    public Task<PagedResult<AdminUserResponse>> AdminUsersAsync(string? search, int page, int pageSize) =>
+        SendAsync<PagedResult<AdminUserResponse>>(HttpMethod.Get,
+            $"api/admin/users?page={page}&pageSize={pageSize}" + (string.IsNullOrWhiteSpace(search) ? "" : $"&search={Uri.EscapeDataString(search.Trim())}"));
+
+    public Task<AdminUserDetailResponse> AdminUserAsync(Guid userId) =>
+        SendAsync<AdminUserDetailResponse>(HttpMethod.Get, $"api/admin/users/{userId}");
+
+    public Task<PagedResult<AdminTransactionResponse>> AdminTransactionsAsync(
+        string? type, string? currency, DateOnly? from, DateOnly? to, decimal? minAmount, string? search, int page, int pageSize)
+    {
+        var query = new List<string> { $"page={page}", $"pageSize={pageSize}" };
+        if (!string.IsNullOrEmpty(type)) query.Add($"type={Uri.EscapeDataString(type)}");
+        if (!string.IsNullOrEmpty(currency)) query.Add($"currency={Uri.EscapeDataString(currency)}");
+        if (from is { } f) query.Add($"from={f:yyyy-MM-dd}");
+        if (to is { } t) query.Add($"to={t:yyyy-MM-dd}");
+        if (minAmount is { } m) query.Add($"minAmount={m.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        if (!string.IsNullOrWhiteSpace(search)) query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+
+        return SendAsync<PagedResult<AdminTransactionResponse>>(HttpMethod.Get, "api/admin/transactions?" + string.Join("&", query));
+    }
+
+    public Task<ReconciliationResponse> AdminReconcileAsync() =>
+        SendAsync<ReconciliationResponse>(HttpMethod.Get, "api/admin/reconciliation");
+
+    public Task<PagedResult<AuditEntryResponse>> AdminAuditLogAsync(int page, int pageSize) =>
+        SendAsync<PagedResult<AuditEntryResponse>>(HttpMethod.Get, $"api/admin/audit-log?page={page}&pageSize={pageSize}");
+
+    public Task<AdminWalletResponse> AdminSetWalletFrozenAsync(Guid walletId, bool frozen, string reason) =>
+        SendAsync<AdminWalletResponse>(HttpMethod.Post, $"api/admin/wallets/{walletId}/{(frozen ? "freeze" : "unfreeze")}", new { reason });
+
+    public Task AdminSetUserSuspendedAsync(Guid userId, bool suspended, string reason) =>
+        SendNoContentAsync(HttpMethod.Post, $"api/admin/users/{userId}/{(suspended ? "suspend" : "reactivate")}", new { reason });
+
     // ---------- Statement (a file, not JSON) ----------
     public async Task<byte[]> DownloadStatementAsync(Guid walletId, int days)
     {
@@ -68,6 +157,12 @@ public sealed class ApiClient(HttpClient http, AuthState auth, NavigationManager
         using var response = await SendCoreAsync(method, url, body, idempotencyKey);
         return await response.Content.ReadFromJsonAsync<T>()
             ?? throw new ApiException((int)response.StatusCode, "The server sent an empty response.");
+    }
+
+    /// <summary>For endpoints that answer 204 No Content (nothing to read).</summary>
+    private async Task SendNoContentAsync(HttpMethod method, string url, object? body = null)
+    {
+        using var response = await SendCoreAsync(method, url, body);
     }
 
     /// <summary>

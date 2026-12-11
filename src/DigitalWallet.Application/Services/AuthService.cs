@@ -65,12 +65,16 @@ public sealed class AuthService(
         if (user is null || !passwordHasher.Verify(user.PasswordHash, request.Password))
             throw new AuthenticationFailedException();
 
+        // Checked AFTER the password, so this message can't be used to find accounts.
+        if (user.IsSuspended)
+            throw new ForbiddenException("This account is suspended. Please contact support.");
+
         return ToAuthResponse(user);
     }
 
     private AuthResponse ToAuthResponse(User user)
     {
         var token = tokenService.CreateToken(user);
-        return new AuthResponse(user.Id, user.Email, user.FullName, token.AccessToken, token.ExpiresAtUtc);
+        return new AuthResponse(user.Id, user.Email, user.FullName, token.AccessToken, token.ExpiresAtUtc, user.Role.ToString());
     }
 }

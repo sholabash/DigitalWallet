@@ -24,6 +24,12 @@ public sealed class AuthState(IJSRuntime js)
     public string FirstName => FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
     public string Email => _session?.Email ?? string.Empty;
 
+    /// <summary>
+    /// Only used to SHOW or HIDE the admin menu. The real protection is on the API: even if
+    /// someone edits localStorage to say "Admin", every /api/admin call still returns 403.
+    /// </summary>
+    public bool IsAdmin => IsLoggedIn && _session!.Role == "Admin";
+
     /// <summary>Logged in = we have a token AND it hasn't expired yet.</summary>
     public bool IsLoggedIn => _session is not null && _session.ExpiresAtUtc > DateTime.UtcNow;
 

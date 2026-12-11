@@ -24,6 +24,7 @@ public sealed class GlobalExceptionHandler(
             DomainException => (StatusCodes.Status422UnprocessableEntity, "Business rule violated"),
             NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
             AuthenticationFailedException => (StatusCodes.Status401Unauthorized, "Authentication failed"),
+            ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
             ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
             _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred")
         };

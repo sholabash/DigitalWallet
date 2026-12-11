@@ -46,6 +46,85 @@ internal sealed class WalletRepository(AppDbContext db) : IWalletRepository
         Guid walletId, DateTime sinceUtc, int maxRows, CancellationToken cancellationToken) =>
         await QueryEntriesAsync(walletId, sinceUtc, 0, maxRows, cancellationToken);
 
+    public async Task<decimal> GetSentSinceAsync(Guid walletId, DateTime sinceUtc, CancellationToken cancellationToken)
+    {
+        // Only money sent to someone counts (Transfer debits). Exchanging between your own
+        // wallets is not "spending", so it doesn't use up the daily limit.
+        var total = await (
+                from entry in db.LedgerEntries
+                join transaction in db.Transactions on entry.TransactionId equals transaction.Id
+                where entry.WalletId == walletId
+                      && entry.Type == EntryType.Debit
+                      && transaction.Type == TransactionType.Transfer
+                      && entry.CreatedAtUtc >= sinceUtc
+                select (decimal?)entry.Amount)
+            .SumAsync(cancellationToken);
+
+        return total ?? 0m; // SUM of no rows is NULL in SQL
+    }
+
+    public async Task<IReadOnlyList<MonthlyFlowResponse>> GetMonthlyFlowsAsync(
+        Guid walletId, DateTime sinceUtc, CancellationToken cancellationToken)
+    {
+        // Becomes: SELECT date_part('year',...), date_part('month',...), SUM(CASE ...), SUM(CASE ...)
+        //          FROM ledger_entries WHERE ... GROUP BY year, month
+        // The database does the adding up; only ~12 small rows come back.
+        return await db.LedgerEntries.AsNoTracking()
+            .Where(e => e.WalletId == walletId && e.CreatedAtUtc >= sinceUtc)
+            .GroupBy(e => new { e.CreatedAtUtc.Year, e.CreatedAtUtc.Month })
+            .Select(g => new MonthlyFlowResponse(
+                g.Key.Year,
+                g.Key.Month,
+                g.Sum(e => e.Type == EntryType.Credit ? e.Amount : 0m),
+                g.Sum(e => e.Type == EntryType.Debit ? e.Amount : 0m)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PagedResult<ActivityItemResponse>> GetActivityAsync(ActivityFilter filter, CancellationToken cancellationToken)
+    {
+        // Start with ALL entries of ALL the user's wallets, then add one WHERE per filter used.
+        // IQueryable builds the SQL step by step; nothing runs until CountAsync/ToListAsync.
+        var query =
+            from entry in db.LedgerEntries.AsNoTracking()
+            join wallet in db.Wallets.AsNoTracking() on entry.WalletId equals wallet.Id
+            join transaction in db.Transactions.AsNoTracking() on entry.TransactionId equals transaction.Id
+            where wallet.OwnerId == filter.OwnerId
+            select new { entry, wallet.Currency, TransactionType = transaction.Type, transaction.Note };
+
+        if (filter.WalletId is { } walletId)
+            query = query.Where(x => x.entry.WalletId == walletId);
+        if (filter.TransactionType is { } type)
+            query = query.Where(x => x.TransactionType == type);
+        if (filter.Direction is { } direction)
+            query = query.Where(x => x.entry.Type == direction);
+        if (filter.FromUtc is { } from)
+            query = query.Where(x => x.entry.CreatedAtUtc >= from);
+        if (filter.ToUtc is { } to)
+            query = query.Where(x => x.entry.CreatedAtUtc < to);
+        if (filter.Search is { } search)
+        {
+            // ILIKE = case-insensitive LIKE. Escape % and _ so the user's text is matched literally.
+            var pattern = "%" + search.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
+            query = query.Where(x => x.Note != null && EF.Functions.ILike(x.Note, pattern, @"\"));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+
+        var rows = await query
+            .OrderByDescending(x => x.entry.CreatedAtUtc).ThenByDescending(x => x.entry.Id)
+            .Skip((filter.Page - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync(cancellationToken);
+
+        var items = rows.Select(x => new ActivityItemResponse(
+                x.entry.Id, x.entry.WalletId, x.Currency, x.entry.TransactionId,
+                x.entry.Type == EntryType.Credit ? "In" : "Out",
+                x.TransactionType.ToString(), x.entry.Amount, x.entry.BalanceAfter, x.Note, x.entry.CreatedAtUtc))
+            .ToList();
+
+        return new PagedResult<ActivityItemResponse>(items, filter.Page, filter.PageSize, total);
+    }
+
     /// <summary>
     /// Ledger entries JOINED with their transaction, so each history line can say WHY the
     /// money moved (TopUp / Transfer / Exchange) and show the sender's note. One SQL query.

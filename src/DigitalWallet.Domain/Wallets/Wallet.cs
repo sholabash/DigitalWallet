@@ -16,6 +16,12 @@ public sealed class Wallet
     public decimal Balance { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
+    /// <summary>A frozen wallet can still RECEIVE money, but nothing can leave it.</summary>
+    public bool IsFrozen { get; private set; }
+
+    /// <summary>Max amount that may be SENT to other people per day (UTC). Null = no limit.</summary>
+    public decimal? DailyLimit { get; private set; }
+
     /// <summary>
     /// Concurrency token. PostgreSQL changes it every time the row is updated.
     /// When two requests load the same wallet and both try to save, the second save
@@ -57,6 +63,9 @@ public sealed class Wallet
 
     public LedgerEntry Debit(decimal amount, Guid transactionId, DateTime nowUtc)
     {
+        if (IsFrozen)
+            throw new WalletFrozenException(Id);
+
         MoneyRules.EnsureValidAmount(amount);
 
         if (amount > Balance)
@@ -64,6 +73,32 @@ public sealed class Wallet
 
         Balance -= amount;
         return Record(EntryType.Debit, amount, transactionId, nowUtc);
+    }
+
+    /// <summary>Instantly blocks all money leaving this wallet (e.g. phone stolen).</summary>
+    public void Freeze() => IsFrozen = true;
+
+    public void Unfreeze() => IsFrozen = false;
+
+    /// <summary>Sets or removes (null) the daily sending limit.</summary>
+    public void SetDailyLimit(decimal? limit)
+    {
+        if (limit is { } value)
+            MoneyRules.EnsureValidAmount(value);
+
+        DailyLimit = limit;
+    }
+
+    /// <summary>
+    /// Throws if sending <paramref name="amount"/> would take today's total over the limit.
+    /// The caller passes <paramref name="sentToday"/> (read from the ledger), which keeps this rule
+    /// a pure, easily tested function. Two parallel transfers can't both slip under the limit:
+    /// both update this wallet row, so the version check makes the second one retry with fresh totals.
+    /// </summary>
+    public void EnsureWithinDailyLimit(decimal sentToday, decimal amount)
+    {
+        if (DailyLimit is { } limit && sentToday + amount > limit)
+            throw new DailyLimitExceededException(Id, limit, sentToday, amount);
     }
 
     private LedgerEntry Record(EntryType type, decimal amount, Guid transactionId, DateTime nowUtc)

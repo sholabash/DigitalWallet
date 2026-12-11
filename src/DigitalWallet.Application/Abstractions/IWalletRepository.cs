@@ -12,6 +12,15 @@ public interface IWalletRepository
     Task<bool> OwnerHasCurrencyAsync(Guid ownerId, string currency, CancellationToken cancellationToken);
     void Add(Wallet wallet);
 
+    /// <summary>Total SENT to other people (transfers out) since <paramref name="sinceUtc"/> - for the daily limit.</summary>
+    Task<decimal> GetSentSinceAsync(Guid walletId, DateTime sinceUtc, CancellationToken cancellationToken);
+
+    /// <summary>Money in / out per calendar month since <paramref name="sinceUtc"/> (SQL GROUP BY).</summary>
+    Task<IReadOnlyList<MonthlyFlowResponse>> GetMonthlyFlowsAsync(Guid walletId, DateTime sinceUtc, CancellationToken cancellationToken);
+
+    /// <summary>Ledger lines across all of a user's wallets, filtered and paged.</summary>
+    Task<PagedResult<ActivityItemResponse>> GetActivityAsync(ActivityFilter filter, CancellationToken cancellationToken);
+
     /// <summary>The wallet in <paramref name="currency"/> owned by the user with this email, or null.</summary>
     Task<RecipientResponse?> FindRecipientAsync(string normalizedEmail, string currency, CancellationToken cancellationToken);
 

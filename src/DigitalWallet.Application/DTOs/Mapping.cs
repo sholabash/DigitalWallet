@@ -6,7 +6,7 @@ namespace DigitalWallet.Application.DTOs;
 public static class Mapping
 {
     public static WalletResponse ToResponse(this Wallet wallet) =>
-        new(wallet.Id, wallet.Currency, wallet.Balance, wallet.CreatedAtUtc);
+        new(wallet.Id, wallet.Currency, wallet.Balance, wallet.CreatedAtUtc, wallet.IsFrozen, wallet.DailyLimit);
 
     public static TransactionResponse ToResponse(this WalletTransaction transaction) =>
         new(transaction.Id, transaction.Type.ToString(), transaction.FromWalletId, transaction.ToWalletId,

@@ -1,0 +1,100 @@
+@* Every transaction on the platform, with filters. Large amounts are highlighted. *@
+@page "/admin/transactions"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Transactions · Admin</PageTitle>
+
+<AdminNav />
+
+@if (_error is not null)
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<div class="card filters">
+    <input class="input grow" placeholder="Search name, email or note…" @bind="_search" @bind:event="oninput" @bind:after="SearchAsync" />
+    <select class="input" @bind="_type" @bind:after="SearchAsync">
+        <option value="">All types</option>
+        <option value="TopUp">Top-ups</option>
+        <option value="Transfer">Transfers</option>
+        <option value="Exchange">Exchanges</option>
+    </select>
+    <select class="input" @bind="_currency" @bind:after="SearchAsync">
+        <option value="">All currencies</option>
+        @foreach (var c in Money.Currencies)
+        {
+            <option value="@c">@c</option>
+        }
+    </select>
+    <input class="input" type="number" min="0" placeholder="Min amount" @bind="_minAmount" @bind:after="SearchAsync" />
+    <input class="input" type="date" title="From" @bind="_from" @bind:after="SearchAsync" />
+    <input class="input" type="date" title="To" @bind="_to" @bind:after="SearchAsync" />
+    <button class="btn btn-ghost" @onclick="ClearAsync">Clear</button>
+</div>
+
+<div class="card">
+    @if (_result is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else
+    {
+        <AdminTransactionTable Items="_result.Items" />
+
+        <div class="pager">
+            <button class="btn btn-light" disabled="@(_page <= 1)" @onclick="() => LoadAsync(_page - 1)">Previous</button>
+            <span class="muted small">Page @_page of @TotalPages · @_result.TotalCount transactions</span>
+            <button class="btn btn-light" disabled="@(_page >= TotalPages)" @onclick="() => LoadAsync(_page + 1)">Next</button>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 25;
+
+    private PagedResult<AdminTransactionResponse>? _result;
+    private int _page = 1;
+    private string? _error;
+    private int _version; // only the newest search's answer is shown
+
+    private string _search = "";
+    private string _type = "";
+    private string _currency = "";
+    private decimal? _minAmount;
+    private DateOnly? _from;
+    private DateOnly? _to;
+
+    private int TotalPages => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
+
+    protected override Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) { Navigation.NavigateTo(""); return Task.CompletedTask; }
+        return LoadAsync(1);
+    }
+
+    private Task SearchAsync() => LoadAsync(1);
+
+    private Task ClearAsync()
+    {
+        _search = _type = _currency = "";
+        _minAmount = null; _from = _to = null;
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        var version = ++_version;
+        try
+        {
+            var result = await Api.AdminTransactionsAsync(_type, _currency, _from, _to, _minAmount, _search, page, PageSize);
+            if (version != _version) return;
+            _result = result; _page = page; _error = null;
+        }
+        catch (ApiException ex)
+        {
+            if (version == _version) _error = ex.Message;
+        }
+    }
+}

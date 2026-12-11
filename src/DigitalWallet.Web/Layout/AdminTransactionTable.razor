@@ -1,0 +1,64 @@
+@* Shared table of platform transactions (used by Transactions and User detail pages). *@
+
+@if (Items.Count == 0)
+{
+    <p class="muted">No transactions found.</p>
+}
+else
+{
+    <table class="table table-dense">
+        <thead>
+            <tr><th>Date</th><th>Type</th><th>From</th><th>To</th><th>Note</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var t in Items)
+            {
+                <tr class="@(IsLarge(t) ? "row-flag" : "")">
+                    <td class="nowrap">@t.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm")</td>
+                    <td><span class="pill @TypeClass(t.Type)">@t.Type</span></td>
+                    <td>
+                        @if (t.FromEmail is null)
+                        {
+                            <span class="muted">Top-up (card)</span>
+                        }
+                        else
+                        {
+                            <div>@t.FromName</div>
+                            <div class="muted small">@t.FromEmail</div>
+                        }
+                    </td>
+                    <td>
+                        <div>@t.ToName</div>
+                        <div class="muted small">@t.ToEmail</div>
+                    </td>
+                    <td class="muted small">@t.Note</td>
+                    <td class="num nowrap">
+                        <strong>@Money.Format(t.Amount, t.Currency)</strong>
+                        @if (t.ToAmount is { } toAmount && t.ToCurrency is { } toCurrency)
+                        {
+                            <div class="muted small">→ @Money.Format(toAmount, toCurrency) @@ @t.ExchangeRate</div>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AdminTransactionResponse> Items { get; set; } = [];
+
+    /// <summary>Rows at or above this amount (any currency) get highlighted for review.</summary>
+    [Parameter] public decimal FlagAmount { get; set; } = 1000m;
+
+    // NGN amounts are naturally much bigger, so they get a higher threshold.
+    private bool IsLarge(AdminTransactionResponse t) =>
+        t.Amount >= (t.Currency == "NGN" ? FlagAmount * 1000 : FlagAmount);
+
+    private static string TypeClass(string type) => type switch
+    {
+        "TopUp" => "pill-in",
+        "Exchange" => "pill-pending",
+        _ => "pill-neutral"
+    };
+}

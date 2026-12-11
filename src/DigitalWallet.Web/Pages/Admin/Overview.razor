@@ -1,0 +1,147 @@
+@* Admin home: the health of the whole platform at a glance. *@
+@page "/admin"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Admin · DigitalWallet</PageTitle>
+
+<AdminNav />
+
+@if (_error is not null)
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_data is null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="stat-grid">
+        <div class="stat"><span class="stat-label">Users</span><span class="stat-value">@_data.TotalUsers</span><span class="stat-sub">+@_data.NewUsersLast7d this week</span></div>
+        <div class="stat"><span class="stat-label">Wallets</span><span class="stat-value">@_data.TotalWallets</span><span class="stat-sub">@_data.FrozenWallets frozen</span></div>
+        <div class="stat"><span class="stat-label">Transactions · 24h</span><span class="stat-value">@_data.TransactionsLast24h</span><span class="stat-sub">@_data.TransactionsLast7d in 7 days</span></div>
+        <div class="stat"><span class="stat-label">Pending requests</span><span class="stat-value">@_data.PendingPaymentRequests</span><span class="stat-sub">waiting for payers</span></div>
+        <div class="stat"><span class="stat-label">Active schedules</span><span class="stat-value">@_data.ActiveSchedules</span>
+            <span class="stat-sub @(_data.FailedScheduleRuns > 0 ? "text-error" : "")">@_data.FailedScheduleRuns last run failed</span></div>
+        <div class="stat"><span class="stat-label">Suspended users</span><span class="stat-value">@_data.SuspendedUsers</span><span class="stat-sub">blocked from logging in</span></div>
+    </div>
+
+    <div class="split">
+        <div class="card">
+            <div class="card-head"><h2>Transactions per day</h2><span class="muted small">Last 14 days</span></div>
+            <div class="chart chart-14">
+                @foreach (var day in _data.Last14Days)
+                {
+                    var total = day.TopUps + day.Transfers + day.Exchanges;
+                    <div class="chart-col" title="@($"{day.Day:d MMM}: {day.TopUps} top-ups, {day.Transfers} transfers, {day.Exchanges} exchanges")">
+                        @* A stacked bar: three coloured parts whose heights add up to the day's total. *@
+                        <div class="stack" style="height:@Percent(total)%">
+                            <div class="stack-part bar-exchange" style="flex:@day.Exchanges"></div>
+                            <div class="stack-part bar-transfer" style="flex:@day.Transfers"></div>
+                            <div class="stack-part bar-topup" style="flex:@day.TopUps"></div>
+                        </div>
+                        <span class="chart-label">@day.Day.ToString("dd")</span>
+                    </div>
+                }
+            </div>
+            <div class="legend">
+                <span><i class="dot bar-topup"></i> Top-ups</span>
+                <span><i class="dot bar-transfer"></i> Transfers</span>
+                <span><i class="dot bar-exchange"></i> Exchanges</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Money on the platform</h2>
+            <table class="table">
+                <thead><tr><th>Currency</th><th class="num">Wallets</th><th class="num">Held</th><th class="num">Moved 24h</th><th class="num">Moved 7d</th></tr></thead>
+                <tbody>
+                    @foreach (var c in _data.Currencies)
+                    {
+                        <tr>
+                            <td><span class="badge">@c.Currency</span></td>
+                            <td class="num">@c.Wallets</td>
+                            <td class="num"><strong>@Money.Format(c.TotalBalance, c.Currency)</strong></td>
+                            <td class="num">@Money.Format(c.VolumeLast24h, c.Currency)</td>
+                            <td class="num">@Money.Format(c.VolumeLast7d, c.Currency)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            @* Ledger check: compares every balance with the sum of its ledger entries. *@
+            <div class="recon">
+                <div>
+                    <strong>Ledger check</strong>
+                    <p class="muted small">Confirms every wallet balance equals its credits minus debits.</p>
+                </div>
+                <button class="btn btn-light" disabled="@_checking" @onclick="ReconcileAsync">@(_checking ? "Checking…" : "Run check")</button>
+            </div>
+            @if (_recon is not null)
+            {
+                @if (_recon.Issues.Count == 0)
+                {
+                    <div class="alert alert-success">✓ All @_recon.WalletsChecked wallets match their ledger (@_recon.CheckedAtUtc.ToLocalTime().ToString("HH:mm:ss")).</div>
+                }
+                else
+                {
+                    <div class="alert alert-error">
+                        @_recon.Issues.Count wallet(s) don't match:
+                        <ul>
+                            @foreach (var i in _recon.Issues)
+                            {
+                                <li>@i.OwnerEmail · @i.Currency · balance @Money.Format(i.Balance, i.Currency) vs ledger @Money.Format(i.LedgerBalance, i.Currency)</li>
+                            }
+                        </ul>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private AdminOverviewResponse? _data;
+    private ReconciliationResponse? _recon;
+    private bool _checking;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) { Navigation.NavigateTo(""); return; }
+        try
+        {
+            _data = await Api.AdminOverviewAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private int Percent(int total)
+    {
+        var max = _data?.Last14Days.Max(d => d.TopUps + d.Transfers + d.Exchanges) ?? 0;
+        return max == 0 ? 0 : (int)Math.Round(total * 100.0 / max);
+    }
+
+    private async Task ReconcileAsync()
+    {
+        _checking = true;
+        try
+        {
+            _recon = await Api.AdminReconcileAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+}

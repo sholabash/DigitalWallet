@@ -10,6 +10,9 @@ public sealed class NotFoundException(string resource, object id)
 public sealed class AuthenticationFailedException()
     : Exception("Invalid email or password.");
 
+/// <summary>403 - logged in, but not allowed (e.g. the account is suspended).</summary>
+public sealed class ForbiddenException(string message) : Exception(message);
+
 /// <summary>409 - the request clashes with the current state (e.g. email already used).</summary>
 public class ConflictException : Exception
 {

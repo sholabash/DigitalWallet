@@ -24,6 +24,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Environment.SetEnvironmentVariable("Jwt__Key", "integration-tests-only-signing-key-0123456789");
         Environment.SetEnvironmentVariable("Database__MigrateOnStartup", "true");
         Environment.SetEnvironmentVariable("RateLimiting__AuthPermitLimit", "1000");
+        Environment.SetEnvironmentVariable("ScheduledTransfers__WorkerEnabled", "false");
     }
 
     async Task IAsyncLifetime.DisposeAsync()

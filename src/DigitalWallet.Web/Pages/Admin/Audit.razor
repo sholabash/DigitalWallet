@@ -1,0 +1,96 @@
+@* Who did what, when and why. Read-only: the audit log can't be edited from anywhere. *@
+@page "/admin/audit"
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Audit log · Admin</PageTitle>
+
+<AdminNav />
+
+@if (_error is not null)
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<div class="card">
+    @if (_result is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (_result.Items.Count == 0)
+    {
+        <p class="muted">No admin actions yet.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
+            <tbody>
+                @foreach (var a in _result.Items)
+                {
+                    <tr>
+                        <td class="nowrap">@a.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy, HH:mm")</td>
+                        <td>@a.AdminEmail</td>
+                        <td><span class="pill @(a.Action.StartsWith("Un") || a.Action.StartsWith("Reactivate") ? "pill-in" : "pill-out")">@Label(a.Action)</span></td>
+                        <td class="muted small">
+                            @a.TargetType
+                            @if (a.TargetType == "User")
+                            {
+                                <a class="link" href="@($"admin/users/{a.TargetId}")">open</a>
+                            }
+                            else
+                            {
+                                <span title="@a.TargetId">@a.TargetId.ToString()[..8]…</span>
+                            }
+                        </td>
+                        <td>@a.Reason</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="pager">
+            <button class="btn btn-light" disabled="@(_page <= 1)" @onclick="() => LoadAsync(_page - 1)">Previous</button>
+            <span class="muted small">Page @_page of @TotalPages · @_result.TotalCount entries</span>
+            <button class="btn btn-light" disabled="@(_page >= TotalPages)" @onclick="() => LoadAsync(_page + 1)">Next</button>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 25;
+    private PagedResult<AuditEntryResponse>? _result;
+    private int _page = 1;
+    private string? _error;
+
+    private int TotalPages => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
+
+    protected override Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) { Navigation.NavigateTo(""); return Task.CompletedTask; }
+        return LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        try
+        {
+            _result = await Api.AdminAuditLogAsync(page, PageSize);
+            _page = page;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string Label(string action) => action switch
+    {
+        "FreezeWallet" => "Froze wallet",
+        "UnfreezeWallet" => "Unfroze wallet",
+        "SuspendUser" => "Suspended user",
+        "ReactivateUser" => "Reactivated user",
+        _ => action
+    };
+}
