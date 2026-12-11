@@ -1,0 +1,27 @@
+# Render "Blueprint": New > Blueprint in the Render dashboard, pick this repo, and Render creates
+# the API service from this file. Values marked "sync: false" are secrets: Render asks you for them.
+services:
+  - type: web
+    name: digitalwallet-api
+    runtime: docker
+    plan: free
+    region: frankfurt          # keep the Neon database in Frankfurt too
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ConnectionStrings__Default   # Neon connection string (see DEPLOY.md)
+        sync: false
+      - key: Jwt__Key                      # Render generates a long random secret
+        generateValue: true
+      - key: Database__MigrateOnStartup
+        value: "true"
+      - key: RateLimiting__AuthPermitLimit # log-ins per minute (shared by all visitors)
+        value: "60"
+      - key: Cors__AllowedOrigins__0       # your website, e.g. https://digitalwallet-demo.netlify.app
+        sync: false
+      - key: Demo__Enabled                 # creates the two demo customers
+        value: "true"
+      - key: Demo__Password                # password for both demo accounts (shown in your README)
+        sync: false
+      - key: Admin__Emails__0              # YOUR own account's email - becomes admin (keep private)
+        sync: false

@@ -24,6 +24,8 @@ COPY --from=build /app .
 
 # Run as the built-in non-root user: if the app is ever hacked, the attacker is not root.
 USER $APP_UID
-ENV ASPNETCORE_HTTP_PORTS=8080
+ENV ASPNETCORE_ENVIRONMENT=Production
 EXPOSE 8080
-ENTRYPOINT ["dotnet", "DigitalWallet.Api.dll"]
+
+# Hosts like Render pass the port in $PORT; locally (docker compose) it's 8080.
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-8080} exec dotnet DigitalWallet.Api.dll"]

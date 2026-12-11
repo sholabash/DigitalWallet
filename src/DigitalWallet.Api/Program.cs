@@ -137,6 +137,10 @@ if (adminEmails.Length > 0)
         app.Logger.LogInformation("Promoted to admin: {Emails}", string.Join(", ", promoted));
 }
 
+// Demo accounts with wallets and history for the hosted demo (Demo:Enabled = true, Demo:Password set).
+if (configuration.GetValue<bool>("Demo:Enabled"))
+    await DigitalWallet.Api.Demo.DemoDataSeeder.SeedAsync(app.Services, configuration, app.Logger);
+
 // ---------------------------------------------------------------------------
 // 4. HTTP pipeline - middleware runs top to bottom on every request
 // ---------------------------------------------------------------------------

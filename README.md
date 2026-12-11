@@ -8,6 +8,17 @@ Users register, get a wallet, top it up, and send money to each other, with the 
 - **No overspending under load.** Optimistic concurrency (PostgreSQL `xmin`) plus automatic retries mean parallel transfers can never push a balance below zero. An integration test fires 10 transfers at once to prove it.
 - **Secure by default.** JWT authentication, hashed passwords (PBKDF2), rate-limited login, secrets kept out of git, and a build that fails on vulnerable packages.
 
+## Live demo
+
+**Website:** https://digitalwallet-demo.netlify.app (first load can take up to a minute - free hosting wakes up)
+
+| Log in as | Email | Password |
+|---|---|---|
+| Ada Okafor | `demo.ada@digitalwallet.app` | *see below* |
+| Bola Adeyemi | `demo.bola@digitalwallet.app` | *see below* |
+
+Top-ups are simulated - no real money. Try sending money from Ada to Bola. Hosting guide: [DEPLOY.md](DEPLOY.md).
+
 ## Architecture
 
 Clean architecture: dependencies point inward, so business rules don't depend on the database or HTTP.
